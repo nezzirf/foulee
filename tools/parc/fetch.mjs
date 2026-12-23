@@ -1,0 +1,10 @@
+import fs from 'node:fs';import {l93} from './geo.mjs';
+const pk=JSON.parse(fs.readFileSync('osm.json')).elements.find(e=>e.id===4077207).geometry.map(p=>l93(p.lat,p.lon));
+const xs=pk.map(p=>p[0]),ys=pk.map(p=>p[1]);const M=200,x0=Math.floor(Math.min(...xs)/10)*10-M,x1=Math.ceil(Math.max(...xs)/10)*10+M,y0=Math.floor(Math.min(...ys)/10)*10-M,y1=Math.ceil(Math.max(...ys)/10)*10+M;
+const W=x1-x0,H=y1-y0;console.log('emprise',W,'x',H,'m; parc',(Math.max(...xs)-Math.min(...xs)).toFixed(0),'x',(Math.max(...ys)-Math.min(...ys)).toFixed(0));
+let a=0;for(let i=0;i<pk.length;i++){const p=pk[i],q=pk[(i+1)%pk.length];a+=p[0]*q[1]-q[0]*p[1]}console.log('surface parc',(Math.abs(a)/2e4).toFixed(1),'ha');
+fs.writeFileSync('box.json',JSON.stringify({x0,y0,x1,y1,W,H}));
+const get=async(name,layer,fmt,w,h)=>{const u=`https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:2154&BBOX=${x0},${y0},${x1},${y1}&WIDTH=${w}&HEIGHT=${h}&FORMAT=${encodeURIComponent(fmt)}`;
+ const r=await fetch(u,{signal:AbortSignal.timeout(45000)});const b=Buffer.from(await r.arrayBuffer());fs.writeFileSync(name,b);console.log(name,r.status,r.headers.get('content-type'),b.length,b.length<3000?b.toString().slice(0,400):'');};
+await Promise.allSettled([get('mnh.bil','IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93','image/x-bil;bits=32',W,H),get('mnt.bil','IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93','image/x-bil;bits=32',W/2,H/2),get('ortho.jpg','HR.ORTHOIMAGERY.ORTHOPHOTOS','image/jpeg',W,H)]).then(r=>r.forEach(x=>x.reason&&console.log(x.reason.message)));
+for(const [f,n] of [['mnh.bil',W*H],['mnt.bil',W*H/4]]){const b=fs.readFileSync(f);if(b.length!==n*4){console.log(f,'taille inattendue');continue}const v=new Float32Array(b.buffer,b.byteOffset,n);let mi=1e9,ma=-1e9,nd=0;const h=Array(10).fill(0);for(const x of v){if(!(x>-500&&x<5000)){nd++;continue}mi=Math.min(mi,x);ma=Math.max(ma,x);h[Math.min(9,Math.max(0,Math.floor(x/5)))]++}console.log(f,'min',mi.toFixed(1),'max',ma.toFixed(1),'vides',nd,f==='mnh.bil'?'par 5 m: '+h:'')}

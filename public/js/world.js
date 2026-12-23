@@ -1,15 +1,24 @@
 import * as T from '../vendor/three.module.js';
 import { Runner } from './runner.js';
 import { Crowd } from './crowd.js';
+import { PARC } from './parc-routes.js';
+import { buildParc } from './parc.js';
+
+/** Lieux proposés dans Free run. */
+export const PLACES = [['parc', 'Parc'], ['foret', 'Forêt'], ['lac', 'Lac'], ['campagne', 'Campagne'], ['ville', 'Ville'], ['mer', 'Mer']];
+const PARK = { place: 'parc', parc: true, seed: 57, sky: ['#4a97d8', '#dcebf0'], sun: '#fff0d2', sunDir: [-.5, .72, .48], hemi: ['#d8ebff', '#7f8f5c'] };
 
 export const ROUTES = {
-  plaine: { name: 'Les 10 bornes', text: 'Tout plat, pile 10 km entre les champs.', radius: 1180, length: 10000, size: 4700, flat: 34, mount: .3, density: 2.6, wobble: [[2, .06, .6], [3, .12, 2], [7, .13, .4]], hills: [], maxGrade: 0, seed: 63,
+  parc_tour: { ...PARK, name: 'Grand tour du parc', text: 'Le tour complet : lac, roseraie, zoo, jardin botanique et grandes serres.', points: 'tour' },
+  parc_lac: { ...PARK, name: 'Tour du lac', text: 'Autour du lac et de l’île du Souvenir, par le vélodrome.', points: 'lac' },
+  parc_jardin: { ...PARK, name: 'Boucle des serres', text: 'Petite boucle entre les daims, les serres et les girafes.', points: 'jardin' },
+  plaine: { place: 'campagne', name: 'Les 10 bornes', text: 'Tout plat, pile 10 km entre les champs.', radius: 1180, length: 10000, size: 4700, flat: 34, mount: .3, density: 2.6, wobble: [[2, .06, .6], [3, .12, 2], [7, .13, .4]], hills: [], maxGrade: 0, seed: 63,
     sky: ['#3f95d6', '#e4f1ee'], sun: '#fff1cf', sunDir: [.45, .7, -.4], hemi: ['#dcefff', '#9a9250'], grass: ['#d3b750', '#a9b04c'], rock: '#9a9684', top: '#f2efe2', leaves: ['#5f9a45', '#7fae4a', '#497f43'], pine: ['#3f7549', '#4c8650'], pines: .22 },
-  lac: { name: 'Tour du lac', text: 'Plat et roulant, au bord de l’eau.', radius: 370, wobble: [[2, .13, 1.1], [3, .07, 2.4], [5, .02, 0]], hills: [[2, 1, 0], [5, .3, 1]], maxGrade: 1.5, seed: 7, lake: true,
+  lac: { place: 'lac', name: 'Lac de montagne', text: 'Plat et roulant, au bord de l’eau.', radius: 370, wobble: [[2, .13, 1.1], [3, .07, 2.4], [5, .02, 0]], hills: [[2, 1, 0], [5, .3, 1]], maxGrade: 1.5, seed: 7, lake: true,
     sky: ['#4f9fd8', '#d5ecf2'], sun: '#fff3d9', sunDir: [.55, .75, .35], hemi: ['#d4ecff', '#6d8a4c'], grass: ['#7fb04a', '#5f9640'], rock: '#8c8f86', top: '#eef4f5', leaves: ['#4e8b3d', '#6ba544', '#3a7a4a'], pine: ['#2f6b47', '#3c7d4e'], pines: .35 },
-  col: { name: 'Col des Érables', text: 'Vallonné, longues montées en automne.', radius: 470, wobble: [[2, .16, .4], [3, .1, 1.7], [4, .05, 3]], hills: [[1, 1, 2.6], [3, .24, .7], [6, .07, 2]], maxGrade: 8, seed: 21,
+  col: { place: 'foret', name: 'Col des Érables', text: 'Vallonné, longues montées en automne.', radius: 470, wobble: [[2, .16, .4], [3, .1, 1.7], [4, .05, 3]], hills: [[1, 1, 2.6], [3, .24, .7], [6, .07, 2]], maxGrade: 8, seed: 21,
     sky: ['#e08a57', '#fbe3b8'], sun: '#ffd29a', sunDir: [-.6, .42, .5], hemi: ['#ffe3c0', '#8a6a3c'], grass: ['#b99a45', '#94843c'], rock: '#8b7565', top: '#f3dfc6', leaves: ['#c9491f', '#e28a24', '#d9b02f', '#a83a22'], pine: ['#4d6b3a', '#5f7a3c'], pines: .25 },
-  neige: { name: 'Forêt blanche', text: 'Faux plats au milieu des sapins.', radius: 420, wobble: [[2, .1, 2], [3, .12, .3], [5, .03, 1]], hills: [[2, 1, 1], [4, .35, 2], [7, .08, 0]], maxGrade: 4.5, seed: 44,
+  neige: { place: 'foret', name: 'Forêt blanche', text: 'Faux plats au milieu des sapins.', radius: 420, wobble: [[2, .1, 2], [3, .12, .3], [5, .03, 1]], hills: [[2, 1, 1], [4, .35, 2], [7, .08, 0]], maxGrade: 4.5, seed: 44,
     sky: ['#6f95c4', '#f3dfe4'], sun: '#ffe9e0', sunDir: [.5, .5, -.55], hemi: ['#dbe7ff', '#a9b4cc'], grass: ['#f1f5fb', '#dfe7f3'], rock: '#7f8a9c', top: '#ffffff', leaves: ['#b9c8da'], pine: ['#33584f', '#5a7f78', '#e3ecf4'], pines: .95 },
 };
 const rng = (s) => () => { s |= 0; s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -19,7 +28,7 @@ const mix = (a, b, t) => a + (b - a) * t;
 /** Parcours en boucle : géométrie seule, sans rendu. */
 export class Route {
   constructor(id) {
-    const d = this.def = ROUTES[id]; this.id = id; this.d = d;
+    const d = this.def = ROUTES[id]; this.id = id; this.d = d; if (d.points) return this.#real(PARC[d.points]);
     let k = 1; this.R = (t) => k * d.radius * (1 + d.wobble.reduce((s, [k, a, f]) => s + a * Math.sin(k * t + f), 0));
     const M = 6000, raw = []; let len = 0;
     const trace = () => { raw.length = 0; len = 0; for (let i = 0; i <= M; i++) { const t = i / M * Math.PI * 2, r = this.R(t), x = Math.cos(t) * r, z = Math.sin(t) * r; if (i) len += Math.hypot(x - raw[i - 1][0], z - raw[i - 1][1]); raw.push([x, z, len]); } };
@@ -31,6 +40,13 @@ export class Route {
     for (let i = 0; i < n; i++) { const s = i * this.step; while (raw[j + 1][2] < s) j++; const f = (s - raw[j][2]) / (raw[j + 1][2] - raw[j][2]); this.p.push([mix(raw[j][0], raw[j + 1][0], f), e(i / n) * scale, mix(raw[j][1], raw[j + 1][1], f)]); }
     const min = Math.min(...this.p.map((p) => p[1])); this.p.forEach((p) => p[1] -= min); this.max = Math.max(...this.p.map((p) => p[1]));
     this.climb = this.p.reduce((s, p, i) => s + Math.max(0, this.p[(i + 1) % n][1] - p[1]), 0);
+  }
+  /** Tracé réel : x, z en décimètres et altitude en centimètres, à pas constant. */
+  #real(a) {
+    const q = []; for (let i = 0; i < a.length; i += 3) q.push([a[i] / 10, a[i + 2] / 100, a[i + 1] / 10]); const N = q.length, c = (p, r, s, t) => .0625 * (9 * (r + s) - p - t); this.p = [];
+    for (let i = 0; i < N; i++) { const z = q[(i - 1 + N) % N], b = q[i], e = q[(i + 1) % N], f = q[(i + 2) % N]; this.p.push(b, [0, 1, 2].map((k) => c(z[k], b[k], e[k], f[k]))); }
+    const n = this.n = this.p.length; this.length = this.p.reduce((s, p, i) => { const e = this.p[(i + 1) % n]; return s + Math.hypot(e[0] - p[0], e[2] - p[2]); }, 0); this.step = this.length / n;
+    this.max = Math.max(...this.p.map((p) => p[1])); this.climb = this.p.reduce((s, p, i) => s + Math.max(0, this.p[(i + 1) % n][1] - p[1]), 0);
   }
   at(s) {
     const u = ((s % this.length) + this.length) % this.length / this.step, i = Math.floor(u) % this.n, f = u - Math.floor(u), P = this.p, n = this.n;
@@ -49,9 +65,9 @@ const labelTex = (w, h, draw) => { const c = document.createElement('canvas'); c
 
 export class World {
   scene = new T.Scene(); camera = new T.PerspectiveCamera(58, 1, 0.1, 3500); bots = []; crowd = null; chunks = []; view = 0; #cam = null;
-  constructor(id, look, { quality = 'haute', bots = true } = {}) {
+  constructor(id, look, { quality = 'haute', bots = true, parc = null } = {}) {
     this.route = new Route(id); const d = this.route.d, R = this.route, rand = rng(d.seed), S = this.scene, dens = quality === 'haute' ? 1 : 0.45;
-    S.background = new T.Color(d.sky[1]); S.fog = new T.Fog(d.sky[1], 170, 1500);
+    S.background = new T.Color(d.sky[1]); S.fog = new T.Fog(d.sky[1], d.parc ? 320 : 170, d.parc ? 9000 : 1500); if (d.parc) { this.camera.near = .25; this.camera.far = 14000; }
     S.add(new T.HemisphereLight(d.hemi[0], d.hemi[1], 1.7));
     const sun = this.sun = new T.DirectionalLight(d.sun, 3); this.sunDir = new T.Vector3(...d.sunDir).normalize();
     sun.castShadow = true; const q = quality === 'haute' ? 2048 : 1024; sun.shadow.mapSize.set(q, q); Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 220 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04; S.add(sun, sun.target);
@@ -62,6 +78,7 @@ export class World {
       vertexShader: 'varying vec3 v; void main(){ v=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: 'uniform vec3 a,b,s,c; varying vec3 v; void main(){ vec3 n=normalize(v); float h=pow(clamp(n.y,0.,1.),.55); vec3 k=mix(b,a,h); float g=max(dot(n,s),0.); k+=c*(pow(g,900.)*2.+pow(g,14.)*.22); gl_FragColor=vec4(k,1.);\n#include <colorspace_fragment>\n}' })); sky.renderOrder = -1; S.add(sky);
 
+    if (d.parc) this.parc = buildParc(this, parc, { quality, dens }); else {
     // Relief : la route impose sa hauteur à proximité, le bruit prend le relais plus loin.
     const wave = (x, z) => Math.sin(x * .011 + d.seed) * Math.cos(z * .013 - d.seed) + .5 * Math.sin(x * .027 + z * .021) + .25 * Math.cos(x * .05 - z * .043);
     const ridge = (x, z) => 1 - Math.abs(Math.sin(x * .0052 + Math.sin(z * .004) * 1.4 + d.seed)) * .55 - Math.abs(Math.cos(z * .0061 + x * .0023)) * .35;
@@ -127,6 +144,7 @@ export class World {
     // Chalets
     const cab = merged([[new T.BoxGeometry(7, 3.4, 5.4).translate(0, 1.4, 0), '#b98a5c'], [new T.CylinderGeometry(4.4, 4.4, 8, 3, 1).rotateZ(Math.PI / 2).rotateX(Math.PI).scale(1, .62, .92).translate(0, 4.3, 0), id === 'neige' ? '#f3f6fb' : '#9c4632'], [new T.BoxGeometry(1.1, 2, .1).translate(0, .9, 2.75), '#4a3324'], [new T.BoxGeometry(1.2, 1, .1).translate(2.2, 1.6, 2.75), '#cfe6ee'], [new T.BoxGeometry(1.2, 1, .1).translate(-2.2, 1.6, 2.75), '#cfe6ee']]), cm = vm();
     const cabins = Math.round(12 * (d.density ?? 1)); for (let i = 0; i < cabins; i++) { const a = R.at((i + .4 + rand() * .3) / cabins * R.length), o = rand() < .5 && !d.lake ? 24 : -24, x = a.x + a.tz * o, z = a.z - a.tx * o, h = height(x, z); const m = new T.Mesh(cab, cm); m.position.set(x, h.y, z); m.lookAt(a.x, h.y, a.z); m.castShadow = m.receiveShadow = true; S.add(m); }
+    }
 
     // Arche de départ et panneaux tous les 500 m
     const post = new T.MeshStandardMaterial({ color: '#17302b', roughness: .6 }), sign = (s, text, big) => {
@@ -163,12 +181,14 @@ export class World {
     if (!this.#cam || this.#cam.v !== this.view || dt > 1) this.#cam = { v: this.view, off: want.clone().sub(p), look: look.clone().sub(p) };
     const k = 1 - Math.exp(-dt * 6); this.#cam.off.lerp(want.sub(p), k); this.#cam.look.lerp(look.sub(p), k);
     this.camera.position.copy(p).add(this.#cam.off); this.camera.lookAt(this.#cam.look.clone().add(p));
+    if (this.free) { this.camera.position.set(...this.free.slice(0, 3)); this.camera.lookAt(...this.free.slice(3)); }
     this.sun.position.copy(p).addScaledVector(this.sunDir, 100); this.sun.target.position.copy(p).addScaledVector(fwd, 14); this.sky.position.copy(this.camera.position); this.clouds.position.set(this.camera.position.x, 0, this.camera.position.z);
     for (const { me, far } of this.chunks) me.visible = me.boundingSphere.center.distanceTo(p) - me.boundingSphere.radius < far; this.clouds.rotation.y = t * .0015;
+    this.parc?.update(dt, p, t);
     if (this.lake) { const q = this.lake.geometry.attributes.position; for (let i = 0; i < q.count; i++) q.setY(i, Math.sin(q.getX(i) * .11 + t * .9) * .1 + Math.cos(q.getZ(i) * .13 + t * .7) * .1); q.needsUpdate = true; }
     return a;
   }
-  dispose() { this.scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) if (m) { m.map?.dispose(); m.dispose(); } if (o.isInstancedMesh) o.dispose(); }); this.sun.shadow.map?.dispose(); }
+  dispose() { this.scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) if (m) { m.map?.dispose(); m.dispose(); } o.customDepthMaterial?.dispose(); if (o.isInstancedMesh) o.dispose(); }); this.sun.shadow.map?.dispose(); }
 }
 
 /** Studio clair pour l'accueil et le vestiaire. */

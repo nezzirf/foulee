@@ -1,6 +1,7 @@
 import * as T from '../vendor/three.module.js';
 import { Treadmill, HeartBelt, SimTreadmill, Pilot } from './treadmill.js';
-import { World, Route, ROUTES, Studio } from './world.js';
+import { World, Route, ROUTES, PLACES, Studio } from './world.js';
+import { loadParc } from './parc.js';
 import { DEFAULT_LOOK } from './runner.js';
 import * as Profiles from './profiles.js';
 import * as Import from './import.js';
@@ -150,11 +151,15 @@ function settings() {
 /* ---------- Free run ---------- */
 const routeCache = {}; const routeOf = (id) => routeCache[id] ??= new Route(id);
 const profilePath = (r, w, h) => { let d = `M0 ${h}`; const top = Math.max(r.max, 14); for (let i = 0; i <= 160; i++) d += `L${(i / 160 * w).toFixed(1)} ${(h - 3 - r.p[Math.min(r.n - 1, Math.round(i / 160 * r.n))][1] / top * (h - 8)).toFixed(1)}`; return d + `L${w} ${h}Z`; };
-let pacer = 0;
+let pacer = 0, place = null;
 function freeRun() {
+  place = ROUTES[db.route].place;
   const draw = () => {
-    screen('page-free', `<div class="page">${header('Free run', '<button class="btn" id="go">Démarrer</button>')}<div class="routes">${Object.entries(ROUTES).map(([id, d]) => { const r = routeOf(id); return `<button class="route" data-r="${id}" aria-pressed="${db.route === id}"><img src="img/${id}.jpg" alt=""><div><h3>${d.name}</h3><p>${d.text}</p><div class="meta"><span>${fmtNum(r.length / 1000)} km</span><span>${Math.round(r.climb)} m D+</span></div><svg viewBox="0 0 300 38" preserveAspectRatio="none" aria-hidden="true"><path d="${profilePath(r, 300, 38)}" fill="#0f7a5f"/></svg></div></button>`; }).join('')}</div>
-    <div class="panel"><label class="row"><div>Lièvre<small>Un coureur qui tient l’allure devant toi</small></div><select id="pacer"><option value="0">Sans</option>${[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((v) => `<option value="${v}" ${pacer === v ? 'selected' : ''}>${v} km/h (${fmtPace(v)} /km)</option>`).join('')}</select></label></div></div>`);
+    const list = Object.entries(ROUTES).filter(([, d]) => d.place === place);
+    screen('page-free', `<div class="page">${header('Free run', '<button class="btn" id="go">Démarrer</button>')}<div class="places" role="group" aria-label="Lieu">${PLACES.map(([id, n]) => { const on = Object.values(ROUTES).some((d) => d.place === id); return `<button data-place="${id}" aria-pressed="${place === id}" ${on ? '' : 'disabled'}>${n}${on ? '' : '<small>Bientôt</small>'}</button>`; }).join('')}</div>
+    ${place === 'parc' ? '<div class="lead"><h2>Parc de la Tête d’Or, Lyon</h2><p>Reconstitué à l’échelle réelle : un mètre couru, un mètre dans le parc.</p></div>' : ''}<div class="routes">${list.map(([id, d]) => { const r = routeOf(id); return `<button class="route" data-r="${id}" aria-pressed="${db.route === id}"><img src="img/${id}.jpg" alt=""><div><h3>${d.name}</h3><p>${d.text}</p><div class="meta"><span>${fmtNum(r.length / 1000)} km</span><span>${Math.round(r.climb)} m D+</span></div><svg viewBox="0 0 300 38" preserveAspectRatio="none" aria-hidden="true"><path d="${profilePath(r, 300, 38)}" fill="#0f7a5f"/></svg></div></button>`; }).join('')}</div>
+    <div class="panel"><label class="row"><div>Lièvre<small>Un coureur qui tient l’allure devant toi</small></div><select id="pacer"><option value="0">Sans</option>${[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((v) => `<option value="${v}" ${pacer === v ? 'selected' : ''}>${v} km/h (${fmtPace(v)} /km)</option>`).join('')}</select></label></div>${place === 'parc' ? '<p class="credit">Données : © contributeurs OpenStreetMap (ODbL), IGN LiDAR HD, BD ORTHO et RGE ALTI (Licence Ouverte 2.0).</p>' : ''}</div>`);
+    $$('[data-place]').forEach((b) => b.onclick = () => { place = b.dataset.place; if (ROUTES[db.route].place !== place) { db.route = Object.keys(ROUTES).find((r) => ROUTES[r].place === place); save(); } draw(); $(`[data-place=${place}]`).focus(); });
     $$('.route').forEach((b) => b.onclick = () => { db.route = b.dataset.r; save(); $$('.route').forEach((x) => x.setAttribute('aria-pressed', x === b)); });
     $('#pacer').onchange = (e) => { pacer = +e.target.value; }; $('#go').onclick = () => startRun({ route: db.route, pacer });
   }; draw();
@@ -228,8 +233,10 @@ document.addEventListener('visibilitychange', () => { if (run && !document.hidde
 function startRun({ route, plan = null, pacer = 0 }) {
   if (TOUCH && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
   screen('run', '<div class="hud wait"><h2>Préparation du parcours…</h2></div>');
-  setTimeout(() => {
-    world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots }) : null; size(); canvas.style.visibility = 'visible';
+  setTimeout(async () => {
+    const here = $('.hud.wait'); let parc = null;
+    if (gl && ROUTES[route].parc) { try { parc = await loadParc(); } catch { toast('Le parc n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis réessaie.'); return freeRun(); } if (!here?.isConnected) return; }
+    world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots, parc }) : null; size(); canvas.style.visibility = 'visible';
     const demo = !treadmill.connected; sim.speed = sim.wanted = 0;
     run = { route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), stepI: -1, beepAt: 99, done: false, moved: false };
     if (pacer) { run.pacer = world?.addBot(6, pacer, { top: '#f2b632', top2: '#1c2626', pattern: 'bande', head: 'casquette', headColor: '#f2b632', shoes: '#1c2626' }, 1.5); if (run.pacer) run.pacer.hold = true; }
@@ -301,6 +308,6 @@ addEventListener('keydown', (e) => {
 
 /* ---------- Démarrage (et vignettes : ?thumb=lac|col|neige|vestiaire) ---------- */
 const thumb = new URLSearchParams(location.search).get('thumb');
-if (thumb && ROUTES[thumb]) { screen('thumb', '', true); world = new World(thumb, db.look, { bots: false }); const at = { plaine: 2300, lac: 640, col: 1500, neige: 900 }[thumb]; [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
+if (thumb && ROUTES[thumb]) { screen('thumb', '', true); const qs = new URLSearchParams(location.search); world = new World(thumb, db.look, { bots: false, quality: qs.get('q') ?? 'haute', parc: ROUTES[thumb].parc ? await loadParc() : null }); world.view = +(qs.get('view') ?? 0); world.free = qs.get('cam')?.split(',').map(Number); const at = +(qs.get('at') ?? { plaine: 2300, lac: 640, col: 1500, neige: 900, parc_tour: 60, parc_lac: 420, parc_jardin: 200 }[thumb]); [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
 else if (thumb) { studio.mode = 'thumb'; studio.runner.root.scale.setScalar(1.35); studio.runner.root.position.set(-.62, -.72, 0); studio.angle = -.5; screen('thumb', '', true); studio.scene.background = new T.Color('#6a55b0'); }
 else who();
