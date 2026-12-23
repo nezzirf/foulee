@@ -34,4 +34,4 @@ ${s.points.map((p) => `<Trackpoint><Time>${iso(p.at)}</Time><DistanceMeters>${p.
 }
 export const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 export const fmtPace = (kmh) => kmh < 1 ? '–:––' : fmtTime(3600 / kmh);
-export const fmtNum = (n, d = 1) => n.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+export const fmtNum = (n, d = 1) => (+n.toFixed(d) + 0).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });

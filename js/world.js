@@ -1,7 +1,10 @@
 import * as T from '../vendor/three.module.js';
 import { Runner } from './runner.js';
+import { Crowd } from './crowd.js';
 
 export const ROUTES = {
+  plaine: { name: 'Les 10 bornes', text: 'Tout plat, pile 10 km entre les champs.', radius: 1180, length: 10000, size: 4700, flat: 34, mount: .3, density: 2.6, wobble: [[2, .06, .6], [3, .12, 2], [7, .13, .4]], hills: [], maxGrade: 0, seed: 63,
+    sky: ['#3f95d6', '#e4f1ee'], sun: '#fff1cf', sunDir: [.45, .7, -.4], hemi: ['#dcefff', '#9a9250'], grass: ['#d3b750', '#a9b04c'], rock: '#9a9684', top: '#f2efe2', leaves: ['#5f9a45', '#7fae4a', '#497f43'], pine: ['#3f7549', '#4c8650'], pines: .22 },
   lac: { name: 'Tour du lac', text: 'Plat et roulant, au bord de l’eau.', radius: 370, wobble: [[2, .13, 1.1], [3, .07, 2.4], [5, .02, 0]], hills: [[2, 1, 0], [5, .3, 1]], maxGrade: 1.5, seed: 7, lake: true,
     sky: ['#4f9fd8', '#d5ecf2'], sun: '#fff3d9', sunDir: [.55, .75, .35], hemi: ['#d4ecff', '#6d8a4c'], grass: ['#7fb04a', '#5f9640'], rock: '#8c8f86', top: '#eef4f5', leaves: ['#4e8b3d', '#6ba544', '#3a7a4a'], pine: ['#2f6b47', '#3c7d4e'], pines: .35 },
   col: { name: 'Col des Érables', text: 'Vallonné, longues montées en automne.', radius: 470, wobble: [[2, .16, .4], [3, .1, 1.7], [4, .05, 3]], hills: [[1, 1, 2.6], [3, .24, .7], [6, .07, 2]], maxGrade: 8, seed: 21,
@@ -17,13 +20,14 @@ const mix = (a, b, t) => a + (b - a) * t;
 export class Route {
   constructor(id) {
     const d = this.def = ROUTES[id]; this.id = id; this.d = d;
-    this.R = (t) => d.radius * (1 + d.wobble.reduce((s, [k, a, f]) => s + a * Math.sin(k * t + f), 0));
+    let k = 1; this.R = (t) => k * d.radius * (1 + d.wobble.reduce((s, [k, a, f]) => s + a * Math.sin(k * t + f), 0));
     const M = 6000, raw = []; let len = 0;
-    for (let i = 0; i <= M; i++) { const t = i / M * Math.PI * 2, r = this.R(t), x = Math.cos(t) * r, z = Math.sin(t) * r; if (i) len += Math.hypot(x - raw[i - 1][0], z - raw[i - 1][1]); raw.push([x, z, len]); }
+    const trace = () => { raw.length = 0; len = 0; for (let i = 0; i <= M; i++) { const t = i / M * Math.PI * 2, r = this.R(t), x = Math.cos(t) * r, z = Math.sin(t) * r; if (i) len += Math.hypot(x - raw[i - 1][0], z - raw[i - 1][1]); raw.push([x, z, len]); } };
+    trace(); if (d.length) { k = d.length / len; trace(); } // distance exacte
     this.length = len; const n = this.n = Math.round(len / 2); this.step = len / n;
     const e = (u) => d.hills.reduce((s, [k, a, f]) => s + a * Math.sin(2 * Math.PI * k * u + f), 0);
     let mg = 0; for (let i = 0; i < 2000; i++) mg = Math.max(mg, Math.abs(e((i + 1) / 2000) - e(i / 2000)) / (len / 2000));
-    const scale = d.maxGrade / 100 / mg; this.p = []; let j = 0;
+    const scale = mg ? d.maxGrade / 100 / mg : 0; this.p = []; let j = 0;
     for (let i = 0; i < n; i++) { const s = i * this.step; while (raw[j + 1][2] < s) j++; const f = (s - raw[j][2]) / (raw[j + 1][2] - raw[j][2]); this.p.push([mix(raw[j][0], raw[j + 1][0], f), e(i / n) * scale, mix(raw[j][1], raw[j + 1][1], f)]); }
     const min = Math.min(...this.p.map((p) => p[1])); this.p.forEach((p) => p[1] -= min); this.max = Math.max(...this.p.map((p) => p[1]));
     this.climb = this.p.reduce((s, p, i) => s + Math.max(0, this.p[(i + 1) % n][1] - p[1]), 0);
@@ -44,7 +48,7 @@ function merged(parts) { // fusionne des géométries avec une couleur par morce
 const labelTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
 
 export class World {
-  scene = new T.Scene(); camera = new T.PerspectiveCamera(58, 1, 0.1, 3500); bots = []; view = 0; #cam = null;
+  scene = new T.Scene(); camera = new T.PerspectiveCamera(58, 1, 0.1, 3500); bots = []; crowd = null; chunks = []; view = 0; #cam = null;
   constructor(id, look, { quality = 'haute', bots = true } = {}) {
     this.route = new Route(id); const d = this.route.d, R = this.route, rand = rng(d.seed), S = this.scene, dens = quality === 'haute' ? 1 : 0.45;
     S.background = new T.Color(d.sky[1]); S.fog = new T.Fog(d.sky[1], 170, 1500);
@@ -61,17 +65,18 @@ export class World {
     // Relief : la route impose sa hauteur à proximité, le bruit prend le relais plus loin.
     const wave = (x, z) => Math.sin(x * .011 + d.seed) * Math.cos(z * .013 - d.seed) + .5 * Math.sin(x * .027 + z * .021) + .25 * Math.cos(x * .05 - z * .043);
     const ridge = (x, z) => 1 - Math.abs(Math.sin(x * .0052 + Math.sin(z * .004) * 1.4 + d.seed)) * .55 - Math.abs(Math.cos(z * .0061 + x * .0023)) * .35;
-    const mean = R.max / 2, coarse = R.p.filter((_, i) => i % 5 === 0), water = this.water = -1.6;
-    const near = (x, z) => { let b = 1e18, k = 0; for (let i = 0; i < coarse.length; i++) { const p = coarse[i], v = (p[0] - x) ** 2 + (p[2] - z) ** 2; if (v < b) { b = v; k = i; } }
+    const mean = R.max / 2, coarse = new Float64Array(Math.ceil(R.n / 5) * 2), flatW = d.flat ?? 11, water = this.water = -1.6;
+    for (let i = 0; i < coarse.length / 2; i++) { coarse[2 * i] = R.p[i * 5][0]; coarse[2 * i + 1] = R.p[i * 5][2]; }
+    const near = (x, z) => { let b = 1e18, k = 0; for (let i = 0; i < coarse.length; i += 2) { const p = coarse[i] - x, q = coarse[i + 1] - z, v = p * p + q * q; if (v < b) { b = v; k = i / 2; } }
       let s = k * 5, bb = 1e18, y = 0; for (let j = s - 6; j <= s + 6; j++) { const p = R.p[(j + R.n) % R.n], v = (p[0] - x) ** 2 + (p[2] - z) ** 2; if (v < bb) { bb = v; y = p[1]; } } return [Math.sqrt(bb), y]; };
     const height = this.height = (x, z) => {
       const [dist, ry] = near(x, z), r = Math.hypot(x, z), inside = r < R.R(Math.atan2(z, x));
-      let n = mix(ry, mean, smooth(20, 240, dist)) + wave(x, z) * 5 + 1;
+      let n = mix(ry, mean, smooth(20, 240, dist)) + wave(x, z) * (d.mount ? 1.6 : 5) + 1;
       if (d.lake && inside) n = mix(n, -9, smooth(18, 95, dist));
-      if (!inside) n += smooth(110, 700, dist) * 210 * ridge(x, z) + smooth(30, 200, dist) * 7;
-      return { y: mix(ry - .55, n, smooth(11, 60, dist)), dist, inside };
+      if (!inside) n += smooth(110, 700, dist) * 210 * (d.mount ?? 1) * ridge(x, z) + smooth(30, 200, dist) * (d.mount ? 1 : 7);
+      return { y: mix(ry - .55, n, smooth(flatW, flatW + 49, dist)), dist, inside };
     };
-    const N = quality === 'haute' ? 210 : 140, size = 2700, g = new T.PlaneGeometry(size, size, N, N).rotateX(-Math.PI / 2), P = g.attributes.position;
+    const N = quality === 'haute' ? 210 : 140, size = d.size ?? 2700, g = new T.PlaneGeometry(size, size, N, N).rotateX(-Math.PI / 2), P = g.attributes.position;
     for (let i = 0; i < P.count; i++) P.setY(i, height(P.getX(i), P.getZ(i)).y);
     const flat = g.toNonIndexed(); flat.computeVertexNormals();
     const fp = flat.attributes.position, fn = flat.attributes.normal, col = new Float32Array(fp.count * 3), c1 = new T.Color(d.grass[0]), c2 = new T.Color(d.grass[1]), rk = new T.Color(d.rock), tp = new T.Color(d.top), sand = new T.Color('#d8c691'), c = new T.Color();
@@ -98,13 +103,17 @@ export class World {
     // Végétation instanciée
     const vm = () => new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }), M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), V = new T.Vector3(), Z = new T.Vector3();
     const scatter = (geo, count, minD, spread, sMin, sMax, shadow = true) => {
-      const me = new T.InstancedMesh(geo, vm(), count); let k = 0, guard = 0;
-      while (k < count && guard++ < count * 6) {
-        const a = R.at(rand() * R.length), side = rand() < .5 ? -1 : 1, o = side * (minD + (rand() ** 2) * spread), x = a.x + a.tz * o, z = a.z - a.tx * o, h = height(x, z);
+      // Par tronçons : ceux qui sont loin ou hors champ ne sont pas dessinés.
+      const total = Math.round(count * (d.density ?? 1)), K = Math.max(1, Math.round(R.length / 300)), mat = vm(), per = Math.ceil(total / K);
+      for (let c = 0; c < K; c++) {
+      const me = new T.InstancedMesh(geo, mat, per); let k = 0, guard = 0;
+      while (k < per && guard++ < per * 6) {
+        const a = R.at((c + rand()) / K * R.length), side = rand() < .5 ? -1 : 1, o = side * (minD + (rand() ** 2) * spread), x = a.x + a.tz * o, z = a.z - a.tx * o, h = height(x, z);
         if (h.dist < minD * .95 || (d.lake && h.y < water + .7) || h.y > 130) continue;
         const s = mix(sMin, sMax, rand()); E.set((rand() - .5) * .1, rand() * 6.3, (rand() - .5) * .1); M.compose(V.set(x, h.y - .12, z), Q.setFromEuler(E), Z.set(s, s * mix(.85, 1.2, rand()), s)); me.setMatrixAt(k++, M);
       }
-      me.count = k; me.castShadow = shadow; me.receiveShadow = true; me.frustumCulled = false; S.add(me);
+      me.count = k; me.castShadow = shadow; me.receiveShadow = true; if (!k) { me.dispose(); continue; } me.computeBoundingSphere(); S.add(me); this.chunks.push({ me, far: shadow ? (dens === 1 ? 1100 : 650) : 170 });
+      }
     };
     const cone = (r, h, y) => new T.ConeGeometry(r, h, 7).translate(0, y, 0), trunk = (h) => new T.CylinderGeometry(.13, .2, h, 6).translate(0, h / 2, 0);
     const total = 2300 * dens;
@@ -113,11 +122,11 @@ export class World {
     scatter(merged([[new T.IcosahedronGeometry(.6, 0).scale(1.3, .75, 1), d.rock]]), 260 * dens, 7, 60, .4, 1.7);
     const blade = (x, z, r) => new T.ConeGeometry(.045, .42, 3).rotateZ(r).translate(x, .24, z);
     scatter(merged([-.12, 0, .13].map((x, i) => [blade(x, (i % 2) * .1, x * -2), d.grass[i % 2]])), 7000 * dens, 4.6, 14, .7, 1.7, false);
-    if (id !== 'neige') ['#f6f0d8', id === 'lac' ? '#e76f8a' : '#e6a52b'].forEach((co) => scatter(merged([[new T.CylinderGeometry(.012, .012, .3, 3).translate(0, .3, 0), d.grass[1]], [new T.IcosahedronGeometry(.075, 0).translate(0, .47, 0), co]]), 900 * dens, 4.6, 12, .8, 1.4, false));
+    if (id !== 'neige') ['#f6f0d8', id === 'lac' ? '#e76f8a' : id === 'plaine' ? '#d8372b' : '#e6a52b'].forEach((co) => scatter(merged([[new T.CylinderGeometry(.012, .012, .3, 3).translate(0, .3, 0), d.grass[1]], [new T.IcosahedronGeometry(.075, 0).translate(0, .47, 0), co]]), 900 * dens, 4.6, 12, .8, 1.4, false));
 
     // Chalets
     const cab = merged([[new T.BoxGeometry(7, 3.4, 5.4).translate(0, 1.4, 0), '#b98a5c'], [new T.CylinderGeometry(4.4, 4.4, 8, 3, 1).rotateZ(Math.PI / 2).rotateX(Math.PI).scale(1, .62, .92).translate(0, 4.3, 0), id === 'neige' ? '#f3f6fb' : '#9c4632'], [new T.BoxGeometry(1.1, 2, .1).translate(0, .9, 2.75), '#4a3324'], [new T.BoxGeometry(1.2, 1, .1).translate(2.2, 1.6, 2.75), '#cfe6ee'], [new T.BoxGeometry(1.2, 1, .1).translate(-2.2, 1.6, 2.75), '#cfe6ee']]), cm = vm();
-    for (let i = 0; i < 12; i++) { const a = R.at((i + .4 + rand() * .3) / 12 * R.length), o = rand() < .5 && !d.lake ? 24 : -24, x = a.x + a.tz * o, z = a.z - a.tx * o, h = height(x, z); const m = new T.Mesh(cab, cm); m.position.set(x, h.y, z); m.lookAt(a.x, h.y, a.z); m.castShadow = m.receiveShadow = true; S.add(m); }
+    const cabins = Math.round(12 * (d.density ?? 1)); for (let i = 0; i < cabins; i++) { const a = R.at((i + .4 + rand() * .3) / cabins * R.length), o = rand() < .5 && !d.lake ? 24 : -24, x = a.x + a.tz * o, z = a.z - a.tx * o, h = height(x, z); const m = new T.Mesh(cab, cm); m.position.set(x, h.y, z); m.lookAt(a.x, h.y, a.z); m.castShadow = m.receiveShadow = true; S.add(m); }
 
     // Arche de départ et panneaux tous les 500 m
     const post = new T.MeshStandardMaterial({ color: '#17302b', roughness: .6 }), sign = (s, text, big) => {
@@ -135,13 +144,15 @@ export class World {
 
     this.runner = new Runner(look); S.add(this.runner.root);
     const tops = ['#e0452f', '#2f6fd6', '#f2b632', '#7a4bc2', '#f4f4f0', '#1c2626'], skins = ['#f0c3a0', '#c98d63', '#8a5a3c', '#5c3a28'], hs = ['court', 'long', 'chignon', 'afro', 'rase'];
-    if (bots) for (let i = 0; i < 7; i++) this.addBot(R.length * (i + .35 + rand() * .3) / 7 - 40, 7 + rand() * 6, { top: tops[i % 6], top2: tops[(i + 2) % 6], pattern: ['uni', 'bande', 'rayures', 'moitie'][i % 4], skin: skins[i % 4], hair: ['#2b1d16', '#6b3f22', '#c79a55'][i % 3], hairStyle: hs[i % 5], bottom: i % 3 ? 'short' : 'collant', shoes: tops[(i + 1) % 6], head: i % 4 === 2 ? 'casquette' : 'aucun', headColor: tops[(i + 3) % 6] }, i % 2 ? 1.6 : -1.9);
+    const outfit = (i) => ({ top: tops[i % 6], top2: tops[(i + 1 + i % 5) % 6], pattern: ['uni', 'bande', 'rayures', 'moitie', 'chevron'][i % 5], skin: skins[i * 3 % 4], hair: ['#2b1d16', '#6b3f22', '#c79a55'][i % 3], hairStyle: hs[i % 5], bottom: ['collant', 'short', 'short', 'jupe'][i % 4], bottomColor: ['#1c2626', '#26324f', '#3a3f45'][i % 3], shoes: tops[(i + 1) % 6], head: ['aucun', 'casquette', 'aucun', 'bandeau', 'visiere', 'aucun', 'bonnet'][i % 7], headColor: tops[(i + 3) % 6] });
+    if (bots) { this.crowd = new Crowd(dens === 1 ? 26 : 16); this.people = Array.from({ length: this.crowd.n }, (_, i) => { const r = new Runner(outfit(i), true); r.root.scale.setScalar(.93 + (i * 7 % 10) / 80); S.add(r.root); return r; }); }
   }
-  addBot(s, speed, look, lane = 1.3) { const r = new Runner(look), b = { r, s, speed, lane }; this.scene.add(r.root); this.bots.push(b); return b; }
+  addBot(s, speed, look, lane = 1.3) { const r = new Runner(look, true), b = { r, s, speed, lane }; this.scene.add(r.root); this.bots.push(b); return b; }
   place(r, s, lane) { const a = this.route.at(s); r.root.position.set(a.x - a.tz * lane, a.y + .005, a.z + a.tx * lane); r.root.rotation.y = a.heading; return a; }
 
   /** s : distance parcourue (m), speed : km/h */
   update(dt, s, speed, t) {
+    if (this.crowd) { this.crowd.step(dt, s, speed, this.bots); this.crowd.members.forEach((b, i) => { const r = this.people[i]; r.animate(dt, b.speed); this.place(r, b.s, b.lane); }); }
     for (const b of this.bots) { if (!b.hold) b.s += b.speed / 3.6 * dt; b.r.animate(dt, b.hold ? 0 : b.speed); this.place(b.r, b.s, b.lane); }
     this.runner.animate(dt, speed); const a = this.place(this.runner, s, 0), p = this.runner.root.position, f = this.route.at(s + (this.view === 2 ? 14 : 7));
     const fwd = new T.Vector3(a.tx, 0, a.tz), side = new T.Vector3(-a.tz, 0, a.tx), want = p.clone(), look = new T.Vector3();
@@ -152,7 +163,8 @@ export class World {
     if (!this.#cam || this.#cam.v !== this.view || dt > 1) this.#cam = { v: this.view, off: want.clone().sub(p), look: look.clone().sub(p) };
     const k = 1 - Math.exp(-dt * 6); this.#cam.off.lerp(want.sub(p), k); this.#cam.look.lerp(look.sub(p), k);
     this.camera.position.copy(p).add(this.#cam.off); this.camera.lookAt(this.#cam.look.clone().add(p));
-    this.sun.position.copy(p).addScaledVector(this.sunDir, 100); this.sun.target.position.copy(p).addScaledVector(fwd, 14); this.sky.position.copy(this.camera.position); this.clouds.rotation.y = t * .0015;
+    this.sun.position.copy(p).addScaledVector(this.sunDir, 100); this.sun.target.position.copy(p).addScaledVector(fwd, 14); this.sky.position.copy(this.camera.position); this.clouds.position.set(this.camera.position.x, 0, this.camera.position.z);
+    for (const { me, far } of this.chunks) me.visible = me.boundingSphere.center.distanceTo(p) - me.boundingSphere.radius < far; this.clouds.rotation.y = t * .0015;
     if (this.lake) { const q = this.lake.geometry.attributes.position; for (let i = 0; i < q.count; i++) q.setY(i, Math.sin(q.getX(i) * .11 + t * .9) * .1 + Math.cos(q.getZ(i) * .13 + t * .7) * .1); q.needsUpdate = true; }
     return a;
   }

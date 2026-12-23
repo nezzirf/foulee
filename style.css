@@ -17,12 +17,6 @@ h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.1;letter-spacing:-.015em}
 .pill:hover{background:#f7f9f9}.pill svg{width:22px;height:22px}.pill.sq{width:48px;padding:0;justify-content:center}
 .dot{width:10px;height:10px;border-radius:50%;background:#aab4b3}.dot.ready{background:#1a9c63}.dot.waiting,.dot.connecting{background:#e5a21e}
 .tiles{display:grid;grid-template:1.35fr 1fr/1fr 1fr;gap:14px;width:min(57vw,880px);height:min(calc(100dvh - 150px),620px);margin:max(26px,calc((100dvh - 850px)/2)) 0 30px clamp(18px,3.4vw,48px)}
-.tile{position:relative;overflow:hidden;border-radius:var(--r);color:#fff;text-align:left;padding:24px 26px;display:flex;flex-direction:column;justify-content:flex-end;transition:transform .2s cubic-bezier(.2,.8,.3,1)}
-.tile:hover{transform:translateY(-3px)}.tile:active{transform:scale(.99)}
-.tile h2{font-size:clamp(25px,2.7vw,38px);font-weight:700}.tile p{font-size:17px;opacity:.95}.tile>*{position:relative}
-.tile.free{grid-column:1/3;background:linear-gradient(90deg,#0b2a22cc,#0b2a2200 62%),url(img/lac.jpg) center 60%/cover #2d6a57}
-.tile.train{background:#cf4517}.tile.train svg{position:absolute;inset:0;width:100%;height:100%}
-.tile.room{background:linear-gradient(90deg,#221b3bd9,#221b3b20),url(img/vestiaire.jpg) center/cover #41346e}
 .page{max-width:1180px;margin:0 auto;padding:26px clamp(18px,3.4vw,48px) 60px}
 .head{display:flex;align-items:center;gap:16px;margin-bottom:26px}.head h1{font-size:34px;font-weight:700}.head .btn{margin-left:auto}
 .btn{min-height:50px;padding:0 24px;border-radius:25px;background:var(--hot);color:#fff;font-weight:600;font-size:17px;transition:filter .15s}.btn:hover{filter:brightness(1.07)}
@@ -69,3 +63,30 @@ details{margin-top:18px}summary{cursor:pointer;font-weight:500}pre{background:#1
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}#gl{touch-action:none}
 @media(min-width:901px) and (max-width:1180px){.main div{min-width:88px;padding:0 11px}.main b{font-size:28px}.main .big b{font-size:46px}.tile h2{font-size:28px}}
 @media(pointer:coarse){.ctl .pill{height:58px;border-radius:29px;padding:0 22px}.sim button{width:58px;height:58px}.col{width:46px;height:46px}.opt{min-height:48px}}
+
+/* Relief du menu */
+body.home{background:radial-gradient(ellipse 46vw 30vh at 82% 88%,#d3dada,transparent 70%),linear-gradient(#f3f5f5,#e2e7e8)}
+.tiles{perspective:1300px}
+.tile{--x:0;--y:0;position:relative;overflow:hidden;isolation:isolate;border-radius:18px;color:#fff;text-align:left;padding:24px 26px;display:flex;flex-direction:column;justify-content:flex-end;
+ transform:rotateX(calc(var(--y)*-5deg)) rotateY(calc(var(--x)*5deg));transition:transform .25s cubic-bezier(.2,.8,.3,1),box-shadow .25s;
+ box-shadow:0 1px 1px #0000002e,0 5px 9px -2px var(--sh),0 20px 34px -12px var(--sh)}
+.tile:hover{box-shadow:0 1px 1px #0000002e,0 9px 15px -3px var(--sh),0 34px 48px -16px var(--sh)}.tile:active{transform:translateY(2px) scale(.988);box-shadow:0 1px 1px #0000002e,0 3px 6px -2px var(--sh)}
+.tile:before{content:"";position:absolute;inset:-16px;z-index:-1;transform:translate(calc(var(--x)*-18px),calc(var(--y)*-14px));transition:transform .25s cubic-bezier(.2,.8,.3,1)}
+.tile:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 1.5px 0 #ffffff66,inset 0 -3px 0 #0000003d,inset 0 0 0 1px #ffffff1c}
+.tile h2{font-size:clamp(25px,2.7vw,38px);font-weight:700}.tile p{font-size:17px}.tile h2,.tile p{position:relative;text-shadow:0 2px 7px #00000059;transform:translate(calc(var(--x)*7px),calc(var(--y)*6px));transition:transform .25s cubic-bezier(.2,.8,.3,1)}
+.tile.free{--sh:#123d3066;grid-column:1/3}.tile.free:before{background:linear-gradient(90deg,#0b2a22cc,#0b2a2200 62%),linear-gradient(0deg,#0b2a2270,transparent 45%),url(img/lac.jpg) center 60%/cover #2d6a57}
+.tile.train{--sh:#8a2a0a70}.tile.train:before{background:linear-gradient(155deg,#e65a26,#b93508)}.tile.train svg{position:absolute;inset:0;z-index:-1;width:100%;height:100%;transform:translate(calc(var(--x)*-9px),calc(var(--y)*-5px));transition:transform .25s cubic-bezier(.2,.8,.3,1)}
+.tile.room{--sh:#2a1f5c70}.tile.room:before{background:linear-gradient(90deg,#221b3bd9,#221b3b20),radial-gradient(circle at 72% 45%,#ffffff2e,transparent 45%),url(img/vestiaire.jpg) center/cover #41346e}
+.pill{box-shadow:0 1px 1px #18211f14,0 5px 12px -4px #18211f38,inset 0 1px 0 #fff}.hud .pill{box-shadow:none}.pill:active{transform:translateY(1px)}
+.route,.wk{box-shadow:0 1px 2px #18211f1f,0 9px 18px -10px #18211f4d}.panel,.detail,.dev,.room-ui{box-shadow:0 1px 2px #18211f17,0 12px 26px -18px #18211f59}.btn{box-shadow:0 2px 3px #18211f2e,inset 0 1px 0 #ffffff3d}
+/* Profils */
+.who i,.me i{overflow:hidden;flex:none}.who i img,.me i img,.person i img{width:100%;height:100%;object-fit:cover;display:block}
+.whoami{min-height:100%;display:grid;align-content:center;justify-items:center;gap:44px;padding:34px 20px;background:linear-gradient(#f5f7f7,#dfe5e6)}.whoami h1{font-size:clamp(34px,4.4vw,54px);font-weight:700;text-align:center}
+.people{display:flex;flex-wrap:wrap;justify-content:center;gap:30px 34px;max-width:980px}.person{width:168px;text-align:center;padding:0;border-radius:24px}
+.person i{display:grid;place-items:center;width:168px;height:168px;border-radius:34px;overflow:hidden;color:#fff;font:700 62px Rubik;box-shadow:0 2px 2px #18211f26,0 18px 30px -14px #18211f80,inset 0 2px 0 #ffffff59;transition:transform .2s cubic-bezier(.2,.8,.3,1)}
+.person:hover i{transform:translateY(-5px)}.person:active i{transform:scale(.97)}.person b{display:block;font-size:21px;font-weight:600;margin-top:14px;overflow:hidden;text-overflow:ellipsis}.person span{color:var(--soft);font-size:15px}
+.person.new i{background:#fff;color:var(--soft)}.person.new svg{width:66px;height:66px}
+.me{display:flex;align-items:center;gap:14px}.me i{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;color:#fff}.me b{flex:1;font-size:19px;font-weight:600}
+textarea{display:block;width:100%;margin:10px 0 12px;padding:12px;border:1px solid #aeb9b8;border-radius:10px;font:inherit;resize:vertical;background:#fff;color:inherit}textarea::placeholder{color:#66726f}
+.note.warn{color:#8a3a00}.dev svg.graph{width:100%;height:110px;display:block}
+@media(max-width:900px){.person,.person i{width:138px}.person i{height:138px}}
