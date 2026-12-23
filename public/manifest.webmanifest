@@ -1,0 +1,18 @@
+{
+ "name": "Foulée",
+ "short_name": "Foulée",
+ "lang": "fr",
+ "start_url": "./",
+ "scope": "./",
+ "display": "fullscreen",
+ "background_color": "#eceff0",
+ "theme_color": "#eceff0",
+ "icons": [
+  {
+   "src": "img/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}

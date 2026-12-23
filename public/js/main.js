@@ -1,0 +1,248 @@
+import * as T from '../vendor/three.module.js';
+import { Treadmill, HeartBelt, SimTreadmill, Pilot } from './treadmill.js';
+import { World, Route, ROUTES, Studio } from './world.js';
+import { DEFAULT_LOOK } from './runner.js';
+import { WORKOUTS, build, stepAt } from './workouts.js';
+import { Session, toTcx, fmtTime, fmtPace, fmtNum } from './session.js';
+
+/* ---------- Données locales ---------- */
+const TOUCH = matchMedia('(pointer:coarse)').matches;
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+const DEFAULTS = { name: 'Coureur', weight: 70, vma: 12, maxSpeed: 14, autoIncline: false, autoSpeed: false, difficulty: 50, quality: TOUCH ? 'legere' : 'haute', bots: true, sound: true };
+const db = (() => { try { return JSON.parse(localStorage.foulee ?? '{}'); } catch { return {}; } })();
+db.settings = { ...DEFAULTS, ...db.settings }; db.look = { ...DEFAULT_LOOK, ...db.look }; db.history ??= []; db.custom ??= []; db.route = ROUTES[db.route] ? db.route : 'lac';
+const save = () => { try { localStorage.foulee = JSON.stringify(db); } catch { toast('Sauvegarde impossible : stockage du navigateur plein ou bloqué.'); } };
+const S = db.settings;
+
+const app = document.getElementById('app'), layer = document.getElementById('layer');
+const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+let toastT; function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 5000); }
+const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = { back: icon('<path d="M15 5l-7 7 7 7"/>'), close: icon('<path d="M6 6l12 12M18 6L6 18"/>'), bt: icon('<path d="M7 7l10 10-5 4V3l5 4L7 17"/>'), pause: icon('<path d="M9 5v14M15 5v14"/>'), cam: icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>'),
+  gear: icon('<path d="M18.7 10.2L21.4 10.3L21.4 13.7L18.7 13.8L18.0 15.4L19.9 17.5L17.5 19.9L15.4 18.0L13.8 18.7L13.7 21.4L10.3 21.4L10.2 18.7L8.6 18.0L6.5 19.9L4.1 17.5L6.0 15.4L5.3 13.8L2.6 13.7L2.6 10.3L5.3 10.2L6.0 8.6L4.1 6.5L6.5 4.1L8.6 6.0L10.2 5.3L10.3 2.6L13.7 2.6L13.8 5.3L15.4 6.0L17.5 4.1L19.9 6.5L18.0 8.6Z"/><circle cx="12" cy="12" r="2.9"/>') };
+
+/* ---------- Appareils ---------- */
+const treadmill = new Treadmill(), belt = new HeartBelt(), sim = new SimTreadmill();
+treadmill.addEventListener('change', () => { if ($('#devices') && !devQueued) { devQueued = true; setTimeout(() => { devQueued = false; paintDevices(); }, 250); } paintPill(); });
+belt.addEventListener('change', () => { if ($('#devices')) paintDevices(); });
+let devQueued = false;
+const STATE = { off: 'Non connecté', connecting: 'Connexion…', waiting: 'Connecté, en attente de données', ready: 'Connecté' };
+const paintPill = () => { const d = $('#devpill .dot'); if (d) d.className = 'dot ' + treadmill.state; };
+
+/* ---------- Rendu 3D ---------- */
+const canvas = document.getElementById('gl');
+let gl = null; try { gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: location.search.includes('thumb') }); } catch { toast('La 3D est indisponible : active l’accélération graphique du navigateur.'); }
+if (gl) { gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setClearAlpha(0); }
+const studio = new Studio(db.look);
+let world = null, run = null, last = performance.now();
+function size() { if (!gl) return; gl.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'haute' ? 1.75 : 1)); gl.setSize(innerWidth, innerHeight, false); if (world) { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); } }
+addEventListener('resize', size); size();
+function frame(now) {
+  requestAnimationFrame(frame); const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (!gl) return;
+  if (run && world) {
+    run.shown += run.speed / 3.6 * dt; run.shown += (run.s.dist - run.shown) * Math.min(1, dt * 1.5); // lisse entre deux mesures
+    world.update(dt, run.shown, run.paused ? 0 : run.speed, now / 1000); gl.render(world.scene, world.camera);
+  } else if (canvas.style.visibility !== 'hidden') { studio.update(dt, innerWidth, innerHeight); gl.render(studio.scene, studio.camera); }
+}
+requestAnimationFrame(frame);
+{ let x = null; canvas.addEventListener('pointerdown', (e) => { x = e.clientX; canvas.setPointerCapture(e.pointerId); }); canvas.addEventListener('pointermove', (e) => { if (x != null) { studio.angle += (e.clientX - x) * 0.01; x = e.clientX; } }); canvas.addEventListener('pointerup', () => { x = null; }); }
+
+function screen(name, html, showCanvas = false) { document.body.className = name; canvas.style.visibility = showCanvas ? 'visible' : 'hidden'; app.style.pointerEvents = name === 'room' ? 'none' : ''; app.innerHTML = html; app.scrollTop = 0; layer.innerHTML = ''; }
+const header = (title, right = '') => `<div class="head"><button class="pill sq" data-home aria-label="Retour à l’accueil">${I.back}</button><h1>${title}</h1>${right}</div>`;
+document.addEventListener('click', (e) => { if (e.target.closest('[data-home]')) home(); if (e.target.closest('[data-close]') || e.target.classList.contains('over') && e.target.dataset.soft != null) closeLayer(); });
+let backFocus = null;
+function openLayer(html, { side = false, soft = true, id = '' } = {}) { backFocus = document.activeElement; layer.innerHTML = `<div class="over ${side ? 'side' : ''}" ${soft ? 'data-soft' : ''}><div class="box" role="dialog" aria-modal="true" id="${id}">${html}</div></div>`; $('button,input', layer)?.focus(); }
+function closeLayer() { layer.innerHTML = ''; backFocus?.isConnected && backFocus.focus(); if (document.body.className === 'home') home(); }
+
+/* ---------- Accueil ---------- */
+function home() {
+  studio.mode = 'home'; studio.angle = -0.45;
+  const km = db.history.reduce((a, h) => a + h.dist, 0) / 1000, bars = [22, 34, 34, 78, 40, 88, 40, 96, 40, 70, 28];
+  screen('home', `<header class="bar"><button class="who" id="hist"><i>${esc(S.name.trim()[0]?.toUpperCase() ?? 'C')}</i><div><b>${esc(S.name)}</b><span>${fmtNum(km)} km parcourus</span></div></button>
+   <div class="end"><button class="pill" id="devpill">${I.bt}<span class="t">Appareils</span><span class="dot ${treadmill.state}"></span></button><button class="pill sq" id="set" aria-label="Paramètres" title="Paramètres">${I.gear}</button></div></header>
+   <nav class="tiles"><button class="tile free" id="free"><h2>Free run</h2><p>Cours à ton rythme</p></button>
+   <button class="tile train" id="train"><svg viewBox="0 0 110 100" preserveAspectRatio="none" aria-hidden="true">${bars.map((h, i) => `<rect x="${i * 10 + .6}" y="${100 - h * .82}" width="8.8" height="100" fill="#fff" opacity=".13"/>`).join('')}</svg><h2>Entraînement</h2><p>Séances guidées</p></button>
+   <button class="tile room" id="room"><h2>Vestiaire</h2><p>Ta tenue de course</p></button></nav>`, true);
+  $('#free').onclick = freeRun; $('#train').onclick = () => training(); $('#room').onclick = room; $('#set').onclick = settings; $('#devpill').onclick = devices; $('#hist').onclick = history;
+}
+function history() {
+  openLayer(`<div class="top"><h2>Mes courses</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div>${db.history.length ? `<div class="panel">${db.history.slice(0, 60).map((h) => `<div class="row"><div>${esc(h.title)}<small>${new Date(h.start).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</small></div><b>${fmtNum(h.dist / 1000, 2)} km</b><span>${fmtTime(h.time)}</span></div>`).join('')}</div>` : '<p class="note">Tes courses avec le tapis connecté apparaîtront ici. Celles en mode démo ne sont pas comptées.</p>'}`);
+}
+
+/* ---------- Appareils ---------- */
+function devices() { openLayer(`<div class="top"><h2>Appareils</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><div id="devbody"></div>`, { side: true, id: 'devices' }); paintDevices(); }
+function paintDevices() {
+  const b = $('#devbody'); if (!b) return;
+  const ok = !!navigator.bluetooth, open = $('details', b)?.open, focus = document.activeElement?.id;
+  const card = (id, d, title, extra, hint) => `<div class="dev"><div class="l"><span class="dot ${d.state}"></span><div><b>${title}</b><small>${esc(d.name && d.state !== 'off' ? d.name + ' · ' : '')}${STATE[d.state]}${extra}</small></div></div>${d.state === 'off' ? `<button class="btn small" id="${id}" ${ok ? '' : 'disabled'}>Connecter</button>` : `<button class="btn small alt" id="${id}" style="background:var(--bg)">Déconnecter</button>`}<p class="note" style="margin-bottom:0">${hint}</p></div>`;
+  b.innerHTML = (ok ? '' : '<p class="note">Le Bluetooth n’est pas accessible dans ce navigateur. Ouvre l’app dans Chrome ou Edge, sur PC ou tablette Android.</p>')
+    + card('ctm', treadmill, 'Tapis de course', treadmill.state === 'ready' ? ` · ${treadmill.protocol} · ${fmtNum(treadmill.speed)} km/h · pente ${fmtNum(treadmill.incline, 0)}` : '', treadmill.connected ? (treadmill.canControl ? 'Le tapis accepte les consignes de l’app. À activer dans les paramètres.' : 'Lecture seule pour l’instant : vitesse et pente se règlent sur la console.') : 'Allume le tapis et ferme Kinomap sur ton téléphone : un seul appareil peut s’y connecter à la fois. Son nom commence souvent par « FS- ».')
+    + card('chr', belt, 'Capteur cardio', belt.live ? ` · ${belt.live} bpm` : '', 'Ceinture Bluetooth, ou montre en mode diffusion de fréquence cardiaque.')
+    + `<details ${open ? 'open' : ''}><summary>Journal du tapis</summary><p class="note">Si le tapis se connecte mais que la vitesse reste à zéro, copie ce journal et envoie-le-moi.</p><button class="btn small alt" id="copylog">Copier le journal</button><pre>${esc(treadmill.log.slice(-60).join('\n') || 'Rien pour l’instant.')}</pre></details>`;
+  const toggle = (d) => async () => { if (d.state !== 'off') return d.disconnect(); try { treadmill.userWeight = S.weight; await d.choose(); } catch (e) { if (e.name !== 'NotFoundError') toast('Connexion impossible : ' + e.message); else if (/adapter|available/i.test(e.message)) toast('Bluetooth introuvable : active-le dans les réglages de l’appareil.'); } };
+  $('#ctm').onclick = toggle(treadmill); $('#chr').onclick = toggle(belt); $('#copylog').onclick = async () => { try { await navigator.clipboard.writeText(treadmill.log.join('\n')); toast('Journal copié.'); } catch { toast('Copie refusée : sélectionne le texte à la main.'); } };
+  if (focus) document.getElementById(focus)?.focus();
+}
+
+/* ---------- Paramètres ---------- */
+function settings() {
+  const num = (k, t, s, min, max, step = 1, u = '') => `<label class="row"><div>${t}<small>${s}</small></div><input type="number" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${S[k]}">${u}</label>`;
+  const sw = (k, t, s) => `<label class="row"><div>${t}<small>${s}</small></div><input class="sw" type="checkbox" role="switch" data-k="${k}" ${S[k] ? 'checked' : ''}></label>`;
+  openLayer(`<div class="top"><h2>Paramètres</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div>
+   <div class="panel"><label class="row"><div>Prénom</div><input type="text" data-k="name" maxlength="24" value="${esc(S.name)}"></label>${num('weight', 'Poids', 'Pour estimer les calories', 30, 200, 1, 'kg')}${num('vma', 'VMA', 'Sert à calculer la vitesse des séances', 6, 24, .5, 'km/h')}</div>
+   <div class="panel">${num('maxSpeed', 'Vitesse maximale', 'L’app ne demandera jamais plus au tapis', 4, 16, .5, 'km/h')}
+   ${sw('autoIncline', 'Pente automatique', 'Le tapis s’incline selon le parcours ou la séance')}
+   <label class="row"><div>Intensité des côtes<small>À 50 %, une côte de 8 % devient 4 sur le tapis</small></div><input type="range" data-k="difficulty" min="10" max="100" step="10" value="${S.difficulty}"><output>${S.difficulty} %</output></label>
+   ${sw('autoSpeed', 'Vitesse automatique en séance', 'Le tapis change seul de vitesse à chaque bloc. Accroche toujours la clé de sécurité.')}</div>
+   <div class="panel"><label class="row"><div>Qualité graphique<small>Passe en légère si l’image saccade</small></div><select data-k="quality"><option value="haute" ${S.quality === 'haute' ? 'selected' : ''}>Haute</option><option value="legere" ${S.quality !== 'haute' ? 'selected' : ''}>Légère</option></select></label>${sw('bots', 'Coureurs virtuels', 'Animent les parcours')}${sw('sound', 'Bips', 'Décompte avant chaque bloc')}</div>`, { side: true });
+  $$('[data-k]', layer).forEach((el) => {
+    el.oninput = () => { if (el.type === 'range') { el.nextElementSibling.textContent = el.value + ' %'; S[el.dataset.k] = +el.value; save(); } };
+    el.onchange = () => {
+      const k = el.dataset.k;
+      if (el.type === 'number') { const v = Math.min(+el.max, Math.max(+el.min, parseFloat(el.value) || DEFAULTS[k])); el.value = v; S[k] = v; }
+      else S[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : k === 'name' ? el.value.trim() || 'Coureur' : el.value;
+      save(); if (k === 'quality') size();
+    };
+  });
+}
+
+/* ---------- Free run ---------- */
+const routeCache = {}; const routeOf = (id) => routeCache[id] ??= new Route(id);
+const profilePath = (r, w, h) => { let d = `M0 ${h}`; const top = Math.max(r.max, 14); for (let i = 0; i <= 160; i++) d += `L${(i / 160 * w).toFixed(1)} ${(h - 3 - r.p[Math.min(r.n - 1, Math.round(i / 160 * r.n))][1] / top * (h - 8)).toFixed(1)}`; return d + `L${w} ${h}Z`; };
+let pacer = 0;
+function freeRun() {
+  const draw = () => {
+    screen('page-free', `<div class="page">${header('Free run', '<button class="btn" id="go">Démarrer</button>')}<div class="routes">${Object.entries(ROUTES).map(([id, d]) => { const r = routeOf(id); return `<button class="route" data-r="${id}" aria-pressed="${db.route === id}"><img src="img/${id}.jpg" alt=""><div><h3>${d.name}</h3><p>${d.text}</p><div class="meta"><span>${fmtNum(r.length / 1000)} km</span><span>${Math.round(r.climb)} m D+</span></div><svg viewBox="0 0 300 38" preserveAspectRatio="none" aria-hidden="true"><path d="${profilePath(r, 300, 38)}" fill="#0f7a5f"/></svg></div></button>`; }).join('')}</div>
+    <div class="panel"><label class="row"><div>Lièvre<small>Un coureur qui tient l’allure devant toi</small></div><select id="pacer"><option value="0">Sans</option>${[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((v) => `<option value="${v}" ${pacer === v ? 'selected' : ''}>${v} km/h (${fmtPace(v)} /km)</option>`).join('')}</select></label></div></div>`);
+    $$('.route').forEach((b) => b.onclick = () => { db.route = b.dataset.r; save(); $$('.route').forEach((x) => x.setAttribute('aria-pressed', x === b)); });
+    $('#pacer').onchange = (e) => { pacer = +e.target.value; }; $('#go').onclick = () => startRun({ route: db.route, pacer });
+  }; draw();
+}
+
+/* ---------- Entraînement ---------- */
+const graph = (p, cls, cur = -1) => { const mx = Math.max(...p.steps.map((s) => s.speed), 1); return `<svg class="${cls}" viewBox="0 0 ${p.total} 100" preserveAspectRatio="none" aria-hidden="true">${p.steps.map((s, i) => `<rect x="${s.start}" y="${100 - s.speed / mx * 100}" width="${Math.max(1, s.dur - p.total * .002)}" height="100" fill="${s.incline >= 4 ? '#7a4bc2' : s.speed / mx > .8 ? '#e54a1e' : s.speed / mx > .6 ? '#e5a21e' : '#0f9a76'}" opacity="${cur >= 0 && i < cur ? .4 : 1}"/>`).join('')}</svg>`; };
+let picked = WORKOUTS[0].id;
+const allWk = () => [...db.custom, ...WORKOUTS];
+function training() {
+  const w = allWk().find((x) => x.id === picked) ?? WORKOUTS[0], p = build(w, S), mine = db.custom.includes(w), y = $('.wklist')?.scrollTop;
+  screen('page-train', `<div class="page">${header('Entraînement', '<button class="btn alt" id="new">Créer une séance</button>')}<div class="wks"><div class="wklist">${allWk().map((x) => `<button class="wk" data-w="${esc(x.id)}" aria-pressed="${x === w}"><div><b>${esc(x.name)}</b><span>${esc(x.text)}</span></div><em>${Math.round(x.steps.reduce((a, s) => a + s[0], 0) / 60)} min</em></button>`).join('')}</div>
+   <section class="detail"><h2>${esc(w.name)}</h2><p>${w.kmh ? 'Vitesses fixes' : `Vitesses calculées pour une VMA de ${fmtNum(S.vma)} km/h`}</p>${graph(p, 'graph')}<div class="steps">${p.steps.map((s) => `<div><span>${esc(s.label)}</span><span>${fmtTime(s.dur)}</span><span>${fmtNum(s.speed)} km/h</span><span>pente ${s.incline}</span></div>`).join('')}</div><div class="acts"><button class="btn" id="go">Démarrer</button>${mine ? '<button class="btn alt" id="edit">Modifier</button><button class="btn alt" id="del">Supprimer</button>' : ''}</div></section></div></div>`);
+  $$('.wk').forEach((b) => b.onclick = () => { picked = b.dataset.w; training(); $(`.wk[aria-pressed=true]`)?.focus(); });
+  $('#new').onclick = () => editor(); $('#go').onclick = () => startRun({ route: 'lac', plan: p });
+  if (mine) { $('#edit').onclick = () => editor(w); $('#del').onclick = () => { if (confirm(`Supprimer « ${w.name} » ?`)) { db.custom = db.custom.filter((x) => x !== w); save(); training(); } }; }
+}
+function editor(w) {
+  let name = w?.name ?? 'Ma séance', blocks = structuredClone(w?.blocks ?? [{ n: 1, a: [5, 6, 0], b: null }, { n: 5, a: [2, 10, 0], b: [1, 6, 0] }, { n: 1, a: [5, 5, 0], b: null }]);
+  const draw = () => {
+    const f = (i, k, j, t, max, step, min = 0) => `<label>${t}<input type="number" data-i="${i}" data-p="${k}" data-j="${j}" min="${min}" max="${max}" step="${step}" value="${blocks[i][k][j]}"></label>`;
+    openLayer(`<div class="top"><h2>${w ? 'Modifier la séance' : 'Créer une séance'}</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><label class="edit">Nom<input type="text" id="nm" maxlength="40" value="${esc(name)}"></label>
+     ${blocks.map((b, i) => `<div class="dev edit"><div><label>Répétitions<input type="number" data-i="${i}" data-n min="1" max="30" value="${b.n}"></label>${f(i, 'a', 0, 'Minutes', 120, .25, .25)}${f(i, 'a', 1, 'km/h', 16, .1, 1)}${f(i, 'a', 2, 'Pente', 15, 1)}</div>${b.b ? `<div>${f(i, 'b', 0, 'Récup (min)', 60, .25, .25)}${f(i, 'b', 1, 'km/h', 16, .1, 1)}${f(i, 'b', 2, 'Pente', 15, 1)}</div>` : ''}<div><button class="opt" data-rec="${i}">${b.b ? 'Retirer la récup' : 'Ajouter une récup'}</button>${blocks.length > 1 ? `<button class="opt" data-rm="${i}">Supprimer le bloc</button>` : ''}</div></div>`).join('')}
+     <div class="acts" style="margin-top:18px"><button class="btn alt" id="add">Ajouter un bloc</button><button class="btn" id="ok">Enregistrer</button></div>`, { soft: false });
+    const keep = () => { name = $('#nm').value.trim() || 'Ma séance'; $$('[data-i]', layer).forEach((el) => { const v = Math.min(+el.max, Math.max(+el.min, parseFloat(el.value) || +el.min)); const b = blocks[+el.dataset.i]; if ('n' in el.dataset) b.n = Math.round(v); else b[el.dataset.p][+el.dataset.j] = v; }); };
+    $$('[data-rec]', layer).forEach((e) => e.onclick = () => { keep(); const b = blocks[+e.dataset.rec]; b.b = b.b ? null : [1, 5, 0]; draw(); });
+    $$('[data-rm]', layer).forEach((e) => e.onclick = () => { keep(); blocks.splice(+e.dataset.rm, 1); draw(); });
+    $('#add').onclick = () => { keep(); blocks.push({ n: 1, a: [5, 8, 0], b: null }); draw(); };
+    $('#ok').onclick = () => {
+      keep(); const steps = blocks.flatMap((b, i) => Array.from({ length: b.n }, (_, k) => { const t = b.n > 1 ? `Effort ${k + 1}/${b.n}` : i === 0 ? 'Échauffement' : i === blocks.length - 1 ? 'Retour au calme' : 'Effort'; return [[Math.round(b.a[0] * 60), b.a[1], b.a[2], t], ...(b.b ? [[Math.round(b.b[0] * 60), b.b[1], b.b[2], 'Récup']] : [])]; }).flat());
+      const o = { id: w?.id ?? 'perso-' + Date.now(), name, text: 'Séance personnelle', kmh: true, steps, blocks };
+      if (w) db.custom[db.custom.indexOf(w)] = o; else db.custom.unshift(o); picked = o.id; save(); training();
+    };
+  }; draw();
+}
+
+/* ---------- Vestiaire ---------- */
+const COL = ['#0f7a5f', '#d8f34e', '#e54a1e', '#f2b632', '#2f6fd6', '#7a4bc2', '#e76f9a', '#1c2626', '#8a9493', '#ffffff'];
+const PARTS = [['Haut', ['top', COL], ['top2', COL, 'Motif'], ['pattern', { uni: 'Uni', chevron: 'Chevrons', bande: 'Bande', rayures: 'Rayures', moitie: 'Bicolore' }]], ['Bas', ['bottom', { short: 'Short', collant: 'Collant', jupe: 'Jupe' }], ['bottomColor', COL]], ['Chaussures', ['shoes', COL]], ['Chaussettes', ['socks', COL]],
+  ['Accessoire', ['head', { aucun: 'Aucun', casquette: 'Casquette', visiere: 'Visière', bandeau: 'Bandeau', bonnet: 'Bonnet' }], ['headColor', COL]], ['Cheveux', ['hairStyle', { court: 'Courts', long: 'Queue-de-cheval', chignon: 'Chignon', afro: 'Afro', rase: 'Rasés' }], ['hair', ['#1d1512', '#4a2d1c', '#6b3f22', '#a8713a', '#d9b36c', '#b5482a', '#a9adad']]], ['Peau', ['skin', ['#f4d0b2', '#e0ac86', '#c98d63', '#a56c46', '#7a4a30', '#4f3022']]]];
+function room() {
+  studio.mode = 'room'; studio.angle = 0.45;
+  screen('room', `<div class="bar" style="pointer-events:auto">${header('Vestiaire')}</div><section class="room-ui" style="pointer-events:auto">${PARTS.map(([t, ...g]) => `<h3>${t}</h3>${g.map(([k, o, sub]) => `${sub ? `<h3>${sub}</h3>` : ''}<div class="sws" style="margin-bottom:10px">${Array.isArray(o) ? o.map((c, i) => `<button class="col" style="background:${c}" data-l="${k}" data-v="${c}" aria-label="${t}, couleur ${i + 1}" aria-pressed="${db.look[k] === c}"></button>`).join('') : Object.entries(o).map(([v, n]) => `<button class="opt" data-l="${k}" data-v="${v}" aria-pressed="${db.look[k] === v}">${n}</button>`).join('')}</div>`).join('')}`).join('')}</section>`, true);
+  $$('[data-l]').forEach((b) => b.onclick = () => { db.look[b.dataset.l] = b.dataset.v; save(); studio.runner.setLook(db.look); $$(`[data-l=${b.dataset.l}]`).forEach((x) => x.setAttribute('aria-pressed', x === b)); });
+}
+
+/* ---------- Course ---------- */
+let audio; const beep = (f, d = .12) => { if (!S.sound) return; try { audio ??= new AudioContext(); const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.16, audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + d); o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + d); } catch { /* pas de son */ } };
+let lock = null; const wake = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* facultatif */ } };
+document.addEventListener('visibilitychange', () => { if (run && !document.hidden) wake(); });
+
+function startRun({ route, plan = null, pacer = 0 }) {
+  if (TOUCH && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+  screen('run', '<div class="hud wait"><h2>Préparation du parcours…</h2></div>');
+  setTimeout(() => {
+    world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots }) : null; size(); canvas.style.visibility = 'visible';
+    const demo = !treadmill.connected; sim.speed = sim.wanted = 0;
+    run = { route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), stepI: -1, beepAt: 99, done: false, moved: false };
+    if (pacer) { run.pacer = world?.addBot(6, pacer, { top: '#f2b632', top2: '#1c2626', pattern: 'bande', head: 'casquette', headColor: '#f2b632', shoes: '#1c2626' }, 1.5); if (run.pacer) run.pacer.hold = true; }
+    hud(); wake(); run.timer = setInterval(tick, 200);
+  }, 60);
+}
+function hud() {
+  const r = run.route, m = r.p.filter((_, i) => i % 8 === 0), k = Math.max(...m.map((p) => Math.max(Math.abs(p[0]), Math.abs(p[2])))) * 1.12;
+  app.innerHTML = `<div class="hud left"><b id="hr">–</b><p>bpm</p><b id="kc">0</b><p>kcal</p></div>
+   <div class="hud main"><div><b id="tm">0:00</b><span>durée</span></div><div class="big"><b id="sp">0,0</b><span>km/h</span></div><div><b id="pc">–:––</b><span>min/km</span></div><div><b id="ds">0,00</b><span>km</span></div><div><b id="gr">0</b><span id="grl">pente</span></div></div>
+   <div class="hud map"><svg viewBox="${-k} ${-k} ${2 * k} ${2 * k}" aria-hidden="true"><path d="M${m.map((p) => `${p[0].toFixed(0)} ${p[2].toFixed(0)}`).join('L')}Z" fill="none" stroke="#fff" stroke-width="${k * .05}" stroke-linejoin="round"/>${run.pacer ? `<circle id="mp" r="${k * .065}" fill="#f2b632"/>` : ''}<circle id="me" r="${k * .085}" fill="#ff6a3d" stroke="#fff" stroke-width="${k * .03}"/></svg></div>
+   ${run.plan ? '<div class="hud wo" id="wo"></div>' : ''}
+   <div class="hud prof"><svg viewBox="0 0 1000 66" preserveAspectRatio="none" aria-hidden="true"><path d="${profilePath(r, 1000, 66)}" fill="#ffffff52"/><clipPath id="cp"><rect id="cr" width="0" height="66"/></clipPath><path d="${profilePath(r, 1000, 66)}" fill="#ff6a3d" clip-path="url(#cp)"/></svg></div>
+   ${run.demo ? '<div class="hud sim"><button id="mn" aria-label="Ralentir">−</button><span>Mode démo<b id="sv">0,0 km/h</b></span><button id="pl" aria-label="Accélérer">+</button></div>' : ''}
+   <div class="hud ctl"><button class="pill" id="cam">${I.cam}Vue</button><button class="pill" id="pz">${I.pause}Pause</button>${run.demo ? '' : '<button class="pill stop" id="stop">Arrêter le tapis</button>'}</div>
+   <div class="hud wait" id="wait"><h2>${run.demo ? 'Mode démo' : 'Prêt ?'}</h2><p>${run.demo ? `Aucun tapis connecté. Règle la vitesse avec + et −${TOUCH ? '' : ', ou les flèches ↑ ↓'}.` : 'Accroche la clé de sécurité, puis démarre le tapis sur sa console. Le chrono partira tout seul.'}</p></div>`;
+  $('#cam').onclick = camera; $('#pz').onclick = pause; if (run.demo) { $('#pl').onclick = () => sim.nudge(.5); $('#mn').onclick = () => sim.nudge(-.5); } else $('#stop').onclick = () => { treadmill.stop(); toast('Arrêt demandé au tapis. S’il continue, utilise la console ou la clé de sécurité.'); };
+}
+const camera = () => { if (world) world.view = (world.view + 1) % 3; };
+const set = (id, v) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
+function tick() {
+  if (!run) return; const now = performance.now(), dt = Math.min(5, (now - run.lastT) / 1000); run.lastT = now;
+  const r = run, s = r.s; let st = r.plan ? stepAt(r.plan, s.time) : null;
+  if (r.demo) { if (st && S.autoSpeed && r.moved && sim.wanted > 0 && r.stepI !== st.i) sim.wanted = st.step.speed; sim.tick(r.paused ? 0 : dt); r.speed = sim.speed; } else r.speed = treadmill.liveSpeed;
+  const road = r.route.at(s.dist).grade, bump = road * S.difficulty / 100;
+  const wanted = r.plan ? st?.step.incline ?? 0 : bump, grade = r.demo ? (r.plan ? wanted : road) : treadmill.incline;
+  if (!r.paused) {
+    const moving = s.tick(dt, { speed: r.speed, grade, hr: belt.live });
+    if (moving && !r.moved) r.moved = true; if (r.pacer) { r.pacer.hold = !moving; r.pacer.s += (6 + r.pacer.speed / 3.6 * s.time - r.pacer.s) * .3; } // calé sur le chrono, pas sur l'affichage
+    $('#wait')?.toggleAttribute('hidden', moving || r.moved && r.demo && r.speed > 0);
+    if (r.moved && !moving) { const w = $('#wait'); w.hidden = false; $('h2', w).textContent = 'Pause automatique'; $('p', w).textContent = !r.demo && !treadmill.connected ? 'Le tapis est déconnecté, reconnexion en cours…' : 'Le chrono reprend dès que tu cours.'; }
+    if (!r.demo && !(r.plan && !st)) r.pilot.tick(now, treadmill, { speed: r.plan && S.autoSpeed ? st?.step.speed : null, incline: S.autoIncline ? wanted : null, block: st?.i ?? null, cap: S.maxSpeed });
+  } else if (r.pacer) r.pacer.hold = true;
+  set('tm', fmtTime(s.time)); set('sp', fmtNum(r.speed)); set('pc', fmtPace(r.speed)); set('ds', fmtNum(s.dist / 1000, 2)); set('hr', belt.live ? String(belt.live) : '–'); set('kc', String(Math.round(s.kcal)));
+  set('gr', r.demo || r.plan ? fmtNum(grade, r.plan ? 0 : 1) : fmtNum(road)); set('grl', r.demo || r.plan ? 'pente' : `pente · tapis ${fmtNum(treadmill.incline, 0)}`); set('sv', fmtNum(sim.wanted) + ' km/h');
+  const a = r.route.at(s.dist); const me = $('#me'); me?.setAttribute('cx', a.x); me?.setAttribute('cy', a.z); $('#cr')?.setAttribute('width', (s.dist % r.route.length) / r.route.length * 1000);
+  if (r.pacer) { const b = r.route.at(r.pacer.s), m = $('#mp'); m.setAttribute('cx', b.x); m.setAttribute('cy', b.z); }
+  if (r.plan) {
+    st = stepAt(r.plan, s.time);
+    if (st) {
+      const { step, i, left } = st, next = r.plan.steps[i + 1], sec = Math.ceil(left);
+      if (i !== r.stepI) { if (r.stepI >= 0) beep(1100, .4); r.stepI = i; r.beepAt = 99; $('#wo').innerHTML = `<span class="lf" id="lf"></span><h3>${esc(step.label)}</h3><div class="tg">${fmtNum(step.speed)}<small> km/h</small></div><p>pente ${step.incline}</p>${graph(r.plan, 'bars', i)}<p style="margin-top:9px">${next ? `Ensuite : ${esc(next.label)}, ${fmtNum(next.speed)} km/h` : 'Dernier bloc'}</p><p class="hint" id="ht"></p>`; }
+      if (sec <= 3 && sec < r.beepAt && r.speed > 0.4) { r.beepAt = sec; beep(700); }
+      const off = r.speed - step.speed; set('lf', fmtTime(sec)); set('ht', r.speed < .4 || s.time - step.start < 8 ? '' : r.pilot.override ? 'Tu as la main jusqu’au prochain bloc' : off < -.6 ? 'Accélère un peu' : off > .6 ? 'Ralentis un peu' : '');
+    } else if (!r.done) { r.done = true; beep(900, .6); $('#wo').innerHTML = '<h3>Séance terminée</h3><p>Ralentis tranquillement, puis arrête le tapis.</p>'; }
+  }
+}
+function pause() {
+  if (!run || run.paused) return; run.paused = true;
+  openLayer(`<div class="top"><h2>Pause</h2></div><p class="note">${run.demo ? 'Le chrono est arrêté.' : 'Le chrono est arrêté, mais <b>le tapis tourne toujours</b> tant que tu ne l’arrêtes pas.'}</p><div class="acts"><button class="btn" id="rs">Reprendre</button><button class="btn alt" id="fin">Terminer la course</button>${run.demo ? '' : '<button class="btn red" id="st2">Arrêter le tapis</button>'}</div>`, { soft: false });
+  $('#rs').onclick = resume; $('#fin').onclick = finish; if (!run.demo) $('#st2').onclick = () => treadmill.stop();
+}
+const resume = () => { run.paused = false; run.lastT = performance.now(); layer.innerHTML = ''; };
+function finish() {
+  const s = run.s; clearInterval(run.timer); lock?.release().catch(() => {}); lock = null;
+  if (s.dist < 50) { endRun(); toast('Course trop courte, non enregistrée.'); return; }
+  if (!s.demo) { db.history.unshift(s.summary()); db.history.length = Math.min(500, db.history.length); save(); }
+  const st = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+  openLayer(`<div class="top"><h2>${esc(s.title)}</h2></div>${s.demo ? '<p class="note">Course en mode démo : elle ne compte pas dans ton total.</p>' : ''}<div class="stats">${st(fmtNum(s.dist / 1000, 2), 'km')}${st(fmtTime(s.time), 'durée')}${st(fmtPace(s.avgSpeed), 'min/km en moyenne')}${st(Math.round(s.climb) + ' m', 'dénivelé positif')}${st(Math.round(s.kcal), 'kcal estimées')}${st(s.avgHr || '–', 'bpm en moyenne')}</div>${s.splits.length ? `<div class="panel">${s.splits.map((t, i) => `<div class="row"><div>Kilomètre ${i + 1}</div><b>${fmtTime(t)}</b></div>`).join('')}</div>` : ''}<div class="acts" style="margin-top:20px"><button class="btn" id="hm">Retour à l’accueil</button>${s.demo ? '' : '<button class="btn alt" id="tcx">Exporter pour Garmin ou Strava</button>'}</div>`, { soft: false });
+  $('#hm').onclick = endRun; if (!s.demo) $('#tcx').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toTcx(s)], { type: 'application/xml' })); a.download = `foulee-${new Date(s.start).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tcx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+}
+function endRun() { clearInterval(run?.timer); run = null; world?.dispose(); world = null; home(); }
+addEventListener('beforeunload', (e) => { if (run?.moved) e.preventDefault(); });
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { if (run) { if (!run.paused) pause(); else if ($('#rs')) resume(); } else if (layer.innerHTML) closeLayer(); else if (document.body.className !== 'home') home(); return; }
+  if (!run || run.paused) return;
+  if (e.key === 'c' || e.key === 'C') camera(); if (run.demo && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { sim.nudge(e.key === 'ArrowUp' ? .5 : -.5); e.preventDefault(); }
+});
+
+/* ---------- Démarrage (et vignettes : ?thumb=lac|col|neige|vestiaire) ---------- */
+const thumb = new URLSearchParams(location.search).get('thumb');
+if (thumb && ROUTES[thumb]) { screen('thumb', '', true); world = new World(thumb, db.look, { bots: true }); const at = { lac: 640, col: 1500, neige: 900 }[thumb]; world.bots.slice(0, 3).forEach((b, i) => { b.s = at + 7 + i * 5; }); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
+else if (thumb) { studio.mode = 'thumb'; studio.runner.root.scale.setScalar(1.35); studio.runner.root.position.set(-.62, -.72, 0); studio.angle = -.5; screen('thumb', '', true); studio.scene.background = new T.Color('#6a55b0'); }
+else home();
