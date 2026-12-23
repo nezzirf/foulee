@@ -10,6 +10,8 @@ Application de course virtuelle pour tapis Fitness Doctor X-Trail 500.
 
 **Tests** : `npm test`
 
+Personnages : sculptés par `node tools/runner/build.mjs`, qui écrit `public/data/runner.gz`. Textures, arbres, herbe, eau et ciel : `public/js/nature.js`, tout est peint au chargement.
+
 Protocoles gérés : FTMS et FitShow (d'après le projet libre qdomyos-zwift). Rendu : three.js (licence MIT). Police : Rubik (licence OFL).
 
 **Parc de la Tête d'Or** : reconstitué à l'échelle 1 avec les données © contributeurs OpenStreetMap (licence ODbL) et IGN LiDAR HD, BD ORTHO, RGE ALTI (Licence Ouverte 2.0). `public/data/parc.gz` est produit par les scripts de `tools/parc` à partir de ces sources (non incluses).

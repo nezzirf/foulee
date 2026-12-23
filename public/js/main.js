@@ -2,7 +2,7 @@ import * as T from '../vendor/three.module.js';
 import { Treadmill, HeartBelt, SimTreadmill, Pilot } from './treadmill.js';
 import { World, Route, ROUTES, PLACES, Studio } from './world.js';
 import { loadParc } from './parc.js';
-import { DEFAULT_LOOK } from './runner.js';
+import { DEFAULT_LOOK, loadRunner } from './runner.js';
 import * as Profiles from './profiles.js';
 import * as Import from './import.js';
 import { WORKOUTS, build, stepAt } from './workouts.js';
@@ -38,7 +38,8 @@ const paintPill = () => { const d = $('#devpill .dot'); if (d) d.className = 'do
 /* ---------- Rendu 3D ---------- */
 const canvas = document.getElementById('gl');
 let gl = null; try { gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: location.search.includes('thumb') }); } catch { toast('La 3D est indisponible : active l’accélération graphique du navigateur.'); }
-if (gl) { gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setClearAlpha(0); }
+if (gl) { gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.toneMapping = T.NeutralToneMapping; gl.setClearAlpha(0); }
+try { await loadRunner(); } catch { toast('Le coureur n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis rouvre l’appli.'); }
 const studio = new Studio(db.look);
 let world = null, run = null, last = performance.now();
 function size() { if (!gl) return; gl.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'haute' ? 1.75 : 1)); gl.setSize(innerWidth, innerHeight, false); if (world) { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); } }
@@ -236,7 +237,7 @@ function startRun({ route, plan = null, pacer = 0 }) {
   setTimeout(async () => {
     const here = $('.hud.wait'); let parc = null;
     if (gl && ROUTES[route].parc) { try { parc = await loadParc(); } catch { toast('Le parc n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis réessaie.'); return freeRun(); } if (!here?.isConnected) return; }
-    world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots, parc }) : null; size(); canvas.style.visibility = 'visible';
+    world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots, parc, gl }) : null; size(); canvas.style.visibility = 'visible';
     const demo = !treadmill.connected; sim.speed = sim.wanted = 0;
     run = { route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), stepI: -1, beepAt: 99, done: false, moved: false };
     if (pacer) { run.pacer = world?.addBot(6, pacer, { top: '#f2b632', top2: '#1c2626', pattern: 'bande', head: 'casquette', headColor: '#f2b632', shoes: '#1c2626' }, 1.5); if (run.pacer) run.pacer.hold = true; }
@@ -308,6 +309,6 @@ addEventListener('keydown', (e) => {
 
 /* ---------- Démarrage (et vignettes : ?thumb=lac|col|neige|vestiaire) ---------- */
 const thumb = new URLSearchParams(location.search).get('thumb');
-if (thumb && ROUTES[thumb]) { screen('thumb', '', true); const qs = new URLSearchParams(location.search); world = new World(thumb, db.look, { bots: false, quality: qs.get('q') ?? 'haute', parc: ROUTES[thumb].parc ? await loadParc() : null }); world.view = +(qs.get('view') ?? 0); world.free = qs.get('cam')?.split(',').map(Number); const at = +(qs.get('at') ?? { plaine: 2300, lac: 640, col: 1500, neige: 900, parc_tour: 60, parc_lac: 420, parc_jardin: 200 }[thumb]); [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
+if (thumb && ROUTES[thumb]) { screen('thumb', '', true); const qs = new URLSearchParams(location.search); world = new World(thumb, db.look, { gl, bots: false, quality: qs.get('q') ?? 'haute', parc: ROUTES[thumb].parc ? await loadParc() : null }); world.view = +(qs.get('view') ?? 0); world.free = qs.get('cam')?.split(',').map(Number); const at = +(qs.get('at') ?? { plaine: 2300, lac: 640, col: 1500, neige: 900, parc_tour: 60, parc_lac: 420, parc_jardin: 200 }[thumb]); [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
 else if (thumb) { studio.mode = 'thumb'; studio.runner.root.scale.setScalar(1.35); studio.runner.root.position.set(-.62, -.72, 0); studio.angle = -.5; screen('thumb', '', true); studio.scene.background = new T.Color('#6a55b0'); }
 else who();
