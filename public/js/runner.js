@@ -2,15 +2,16 @@ import * as T from '../vendor/three.module.js';
 
 export const DEFAULT_LOOK = { skin: '#e0ac86', hair: '#6b3f22', hairStyle: 'court', head: 'aucun', headColor: '#1c2626', top: '#0f7a5f', top2: '#d8f34e', pattern: 'chevron', bottom: 'short', bottomColor: '#1c2626', shoes: '#f2572b', socks: '#ffffff' };
 
+let LITE = false; // coureurs virtuels : moins de triangles
 /** Tube galbé le long de -Y : profil [[y, rayon], ...] */
 function tube(profile, mat, sx = 1, sz = 1) {
-  const pts = new T.SplineCurve(profile.map(([y, r]) => new T.Vector2(r, y))).getPoints(22).map((p) => new T.Vector2(Math.max(0.0005, p.x), p.y));
+  const pts = new T.SplineCurve(profile.map(([y, r]) => new T.Vector2(r, y))).getPoints(LITE ? 8 : 22).map((p) => new T.Vector2(Math.max(0.0005, p.x), p.y));
   if (pts[0].y > pts.at(-1).y) pts.reverse();
-  const m = new T.Mesh(new T.LatheGeometry(pts, 20), mat);
+  const m = new T.Mesh(new T.LatheGeometry(pts, LITE ? 9 : 20), mat);
   m.scale.set(sx, 1, sz); m.castShadow = true; return m;
 }
 function ball(r, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
-  const m = new T.Mesh(new T.SphereGeometry(r, 20, 14), mat);
+  const m = new T.Mesh(new T.SphereGeometry(r, LITE ? 9 : 20, LITE ? 7 : 14), mat);
   m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; return m;
 }
 function group(parent, x, y, z) { const g = new T.Group(); g.position.set(x, y, z); parent.add(g); return g; }
@@ -30,7 +31,25 @@ function shirtTexture(a, b, pattern) {
 
 export class Runner {
   root = new T.Group(); phase = Math.random() * 6; #blend = 0;
-  constructor(look = DEFAULT_LOOK) { this.setLook(look); }
+  constructor(look = DEFAULT_LOOK, lite = false) { LITE = lite; this.setLook(look); LITE = false; if (lite) this.#bake(); }
+
+  /** Une seule pièce par articulation : environ 4 fois moins d'appels de rendu. */
+  #bake() {
+    const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), groups = [];
+    this.root.traverse((o) => { if (o.isGroup) groups.push(o); });
+    for (const g of groups) {
+      const ms = g.children.filter((m) => m.isMesh && !m.material.map); if (!ms.length) continue;
+      const pos = [], nor = [], col = [], idx = [], v = new T.Vector3(), nm = new T.Matrix3();
+      for (const m of ms) {
+        m.updateMatrix(); nm.getNormalMatrix(m.matrix); const a = m.geometry.attributes, base = pos.length / 3, c = m.material.color;
+        for (let i = 0; i < a.position.count; i++) { v.fromBufferAttribute(a.position, i).applyMatrix4(m.matrix); pos.push(v.x, v.y, v.z); v.fromBufferAttribute(a.normal, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); }
+        for (const i of m.geometry.index.array) idx.push(base + i);
+        g.remove(m); m.geometry.dispose(); m.material.dispose();
+      }
+      const q = new T.BufferGeometry(); q.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); q.setAttribute('color', new T.Float32BufferAttribute(col, 3)); q.setIndex(idx);
+      const m = new T.Mesh(q, mat); m.castShadow = true; g.add(m);
+    }
+  }
 
   setLook(look) {
     const L = this.look = { ...DEFAULT_LOOK, ...look };
