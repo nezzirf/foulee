@@ -6,6 +6,8 @@ import { DEFAULT_LOOK, loadRunner } from './runner.js';
 import * as Profiles from './profiles.js';
 import * as Import from './import.js';
 import { WORKOUTS, build, stepAt } from './workouts.js';
+import { every } from './clock.js';
+import { APPS, appLink, Bubble, bubbleState } from './stream.js';
 import { Session, toTcx, fmtTime, fmtPace, fmtNum } from './session.js';
 
 /* ---------- Données locales ---------- */
@@ -173,9 +175,9 @@ const allWk = () => [...db.custom, ...WORKOUTS];
 function training() {
   const w = allWk().find((x) => x.id === picked) ?? WORKOUTS[0], p = build(w, S), mine = db.custom.includes(w), y = $('.wklist')?.scrollTop;
   screen('page-train', `<div class="page">${header('Entraînement', '<div class="acts" style="margin-left:auto"><button class="btn alt" id="imp">Importer</button><button class="btn alt" id="new">Créer une séance</button></div>')}<div class="wks"><div class="wklist">${allWk().map((x) => `<button class="wk" data-w="${esc(x.id)}" aria-pressed="${x === w}"><div><b>${esc(x.name)}</b><span>${esc(x.text)}</span></div><em>${Math.round(x.steps.reduce((a, s) => a + s[0], 0) / 60)} min</em></button>`).join('')}</div>
-   <section class="detail"><h2>${esc(w.name)}</h2><p>${w.kmh ? 'Vitesses fixes' : `Vitesses calculées pour une VMA de ${fmtNum(S.vma)} km/h`}</p>${graph(p, 'graph')}<div class="steps">${p.steps.map((s) => `<div><span>${esc(s.label)}</span><span>${fmtTime(s.dur)}</span><span>${fmtNum(s.speed)} km/h</span><span>pente ${s.incline}</span></div>`).join('')}</div><div class="acts"><button class="btn" id="go">Démarrer</button>${mine ? '<button class="btn alt" id="edit">Modifier</button><button class="btn alt" id="exp">Exporter</button><button class="btn alt" id="del">Supprimer</button>' : ''}</div></section></div></div>`);
+   <section class="detail"><h2>${esc(w.name)}</h2><p>${w.kmh ? 'Vitesses fixes' : `Vitesses calculées pour une VMA de ${fmtNum(S.vma)} km/h`}</p>${graph(p, 'graph')}<div class="steps">${p.steps.map((s) => `<div><span>${esc(s.label)}</span><span>${fmtTime(s.dur)}</span><span>${fmtNum(s.speed)} km/h</span><span>pente ${s.incline}</span></div>`).join('')}</div><div class="acts"><button class="btn" id="go">Démarrer</button><button class="btn dark" id="tv">Avec une vidéo</button>${mine ? '<button class="btn alt" id="edit">Modifier</button><button class="btn alt" id="exp">Exporter</button><button class="btn alt" id="del">Supprimer</button>' : ''}</div></section></div></div>`);
   $$('.wk').forEach((b) => b.onclick = () => { picked = b.dataset.w; training(); $(`.wk[aria-pressed=true]`)?.focus(); });
-  $('#new').onclick = () => editor(); $('#imp').onclick = () => importer(); $('#go').onclick = () => startRun({ route: 'lac', plan: p });
+  $('#new').onclick = () => editor(); $('#imp').onclick = () => importer(); $('#go').onclick = () => startRun({ route: 'lac', plan: p }); $('#tv').onclick = () => pickApp(p);
   if (mine) { $('#exp').onclick = () => download(`${w.name.replace(/[^\p{L}\d]+/gu, '-').toLowerCase() || 'seance'}.json`, Import.exportJson(w), 'application/json'); $('#edit').onclick = () => editor(w); $('#del').onclick = () => { if (confirm(`Supprimer « ${w.name} » ?`)) { db.custom = db.custom.filter((x) => x !== w); save(); training(); } }; }
 }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
@@ -226,11 +228,37 @@ function room() {
   $$('[data-l]').forEach((b) => b.onclick = () => { db.look[b.dataset.l] = b.dataset.v; save(); studio.runner.setLook(db.look); $$(`[data-l=${b.dataset.l}]`).forEach((x) => x.setAttribute('aria-pressed', x === b)); });
 }
 
+/* ---------- Mode vidéo : la séance par-dessus une autre appli ---------- */
+const ANDROID = /Android/.test(navigator.userAgent), bubble = new Bubble();
+const firstState = (plan) => bubbleState({ plan, at: stepAt(plan, 0), time: 0, dist: 0, speed: 0, hr: 0 });
+function pickApp(plan) {
+  document.fonts?.load('600 40px Rubik').catch(() => {}); bubble.close(); bubble.prepare(firstState(plan)); // prête avant le clic
+  openLayer(`<div class="top"><h2>Que veux-tu regarder ?</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><p class="note">Ta séance s’affiche dans une petite fenêtre par-dessus la vidéo.</p><div class="apps">${APPS.map((a) => `<button data-app="${a.id}" style="background:${a.color}">${a.name}</button>`).join('')}</div>${S.autoSpeed || S.autoIncline ? '<p class="note warn">Dans ce mode, la vitesse et la pente automatiques sont coupées : si la tablette met Foulée en veille, le tapis ne doit pas rester bloqué sur un bloc rapide. La fenêtre te dit quand changer, tu règles sur la console.</p>' : ''}`);
+  $$('[data-app]').forEach((b) => b.onclick = () => { const a = APPS.find((x) => x.id === b.dataset.app); showBubble(); startStream(plan, a); });
+}
+const showBubble = () => bubble.show().catch((e) => { if (run?.stream) paintStream(); toast(Bubble.supported ? 'La fenêtre flottante ne s’est pas ouverte. Appuie sur « Afficher la fenêtre ».' : 'Ce navigateur ne permet pas la fenêtre flottante. Utilise l’écran partagé.'); console.warn(e.message); });
+function startStream(plan, video) {
+  world?.dispose(); world = null; const demo = !treadmill.connected; sim.speed = sim.wanted = 0;
+  run = newRun({ route: 'lac', plan, demo }); run.stream = video;
+  screen('stream', `<div class="live"><div class="now"><div id="wo"></div><div class="nums"><div><b id="sp">0,0</b><span>km/h</span></div><div><b id="ds">0,00</b><span>km</span></div><div><b id="tm">0:00</b><span>durée</span></div><div><b id="hr">–</b><span>bpm</span></div></div></div>
+   <div class="side"><div id="wait"><h2>${demo ? 'Mode démo' : 'Prêt ?'}</h2><p>${demo ? 'Aucun tapis connecté. Règle la vitesse avec + et −.' : 'Accroche la clé de sécurité, puis démarre le tapis sur sa console. Le chrono partira tout seul.'}</p></div>
+   ${demo ? '<div class="sim"><button id="mn" aria-label="Ralentir">−</button><span>Vitesse démo<b id="sv">0,0 km/h</b></span><button id="pl" aria-label="Accélérer">+</button></div>' : ''}<div id="go2"></div><div class="acts"><button class="btn alt" id="pz">Pause</button>${demo ? '' : '<button class="btn red" id="stop">Arrêter le tapis</button>'}</div></div></div>`);
+  runButtons(); bubble.onchange = () => { if (run?.stream) paintStream(); }; paintStream(); wake(); run.stop = every(200, tick); tick();
+}
+function paintStream() {
+  const box = $('#go2'); if (!box) return; const a = run.stream, link = appLink(a, ANDROID), on = bubble.open;
+  box.innerHTML = `${on ? '' : `<button class="btn" id="bb" ${Bubble.supported ? '' : 'disabled'}>Afficher la fenêtre</button>`}${link ? `<a class="btn ${on ? '' : 'alt'}" id="open" href="${esc(link)}" target="_blank" rel="noopener">Ouvrir ${a.name}</a>` : ''}<p>${on ? (link ? 'La fenêtre est prête. Si le bouton n’ouvre pas la bonne appli, ouvre-la depuis l’écran d’accueil.' : 'La fenêtre est prête : ouvre ton appli depuis l’écran d’accueil.') : 'Affiche d’abord la fenêtre. Sinon, mets Foulée et ta vidéo côte à côte avec l’écran partagé.'}</p>`;
+  if (!on) $('#bb').onclick = showBubble;
+}
+
 /* ---------- Course ---------- */
 let audio; const beep = (f, d = .12) => { if (!S.sound) return; try { audio ??= new AudioContext(); const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.16, audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + d); o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + d); } catch { /* pas de son */ } };
 let lock = null; const wake = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* facultatif */ } };
-document.addEventListener('visibilitychange', () => { if (run && !document.hidden) wake(); });
+document.addEventListener('visibilitychange', () => { if (run && !document.hidden) wake();
+  if (run?.stream && !document.hidden && run.lost > 10) { toast(`La tablette a mis Foulée en veille : ${fmtTime(run.lost)} de course non comptées.`); run.lost = 0; }
+});
 
+const newRun = ({ route, plan, demo }) => ({ route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), stepI: -1, beepAt: 99, done: false, moved: false, lost: 0 });
 function startRun({ route, plan = null, pacer = 0 }) {
   if (TOUCH && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
   screen('run', '<div class="hud wait"><h2>Préparation du parcours…</h2></div>');
@@ -239,9 +267,9 @@ function startRun({ route, plan = null, pacer = 0 }) {
     if (gl && ROUTES[route].parc) { try { parc = await loadParc(); } catch { toast('Le parc n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis réessaie.'); return freeRun(); } if (!here?.isConnected) return; }
     world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots, parc, gl }) : null; size(); canvas.style.visibility = 'visible';
     const demo = !treadmill.connected; sim.speed = sim.wanted = 0;
-    run = { route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), stepI: -1, beepAt: 99, done: false, moved: false };
+    run = newRun({ route, plan, demo });
     if (pacer) { run.pacer = world?.addBot(6, pacer, { top: '#f2b632', top2: '#1c2626', pattern: 'bande', head: 'casquette', headColor: '#f2b632', shoes: '#1c2626' }, 1.5); if (run.pacer) run.pacer.hold = true; }
-    hud(); wake(); run.timer = setInterval(tick, 200);
+    hud(); wake(); run.stop = every(200, tick);
   }, 60);
 }
 function hud() {
@@ -254,14 +282,18 @@ function hud() {
    ${run.demo ? '<div class="hud sim"><button id="mn" aria-label="Ralentir">−</button><span>Mode démo<b id="sv">0,0 km/h</b></span><button id="pl" aria-label="Accélérer">+</button></div>' : ''}
    <div class="hud ctl"><button class="pill" id="cam">${I.cam}Vue</button><button class="pill" id="pz">${I.pause}Pause</button>${run.demo ? '' : '<button class="pill stop" id="stop">Arrêter le tapis</button>'}</div>
    <div class="hud wait" id="wait"><h2>${run.demo ? 'Mode démo' : 'Prêt ?'}</h2><p>${run.demo ? `Aucun tapis connecté. Règle la vitesse avec + et −${TOUCH ? '' : ', ou les flèches ↑ ↓'}.` : 'Accroche la clé de sécurité, puis démarre le tapis sur sa console. Le chrono partira tout seul.'}</p></div>`;
-  $('#cam').onclick = camera; $('#pz').onclick = pause; if (run.demo) { $('#pl').onclick = () => sim.nudge(.5); $('#mn').onclick = () => sim.nudge(-.5); } else $('#stop').onclick = () => { treadmill.stop(); toast('Arrêt demandé au tapis. S’il continue, utilise la console ou la clé de sécurité.'); };
+  $('#cam').onclick = camera; runButtons();
+}
+function runButtons() {
+  $('#pz').onclick = pause; if (run.demo) { $('#pl').onclick = () => sim.nudge(.5); $('#mn').onclick = () => sim.nudge(-.5); } else $('#stop').onclick = () => { treadmill.stop(); toast('Arrêt demandé au tapis. S’il continue, utilise la console ou la clé de sécurité.'); };
 }
 const camera = () => { if (world) world.view = (world.view + 1) % 3; };
 const set = (id, v) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
 function tick() {
-  if (!run) return; const now = performance.now(), dt = Math.min(5, (now - run.lastT) / 1000); run.lastT = now;
+  if (!run) return; const now = performance.now(), gap = (now - run.lastT) / 1000, dt = Math.min(5, gap); run.lastT = now;
+  if (gap > dt && run.speed > .4 && !run.paused) run.lost += gap - dt;
   const r = run, s = r.s; let st = r.plan ? stepAt(r.plan, s.time) : null;
-  if (r.demo) { if (st && S.autoSpeed && r.moved && sim.wanted > 0 && r.stepI !== st.i) sim.wanted = st.step.speed; sim.tick(r.paused ? 0 : dt); r.speed = sim.speed; } else r.speed = treadmill.liveSpeed;
+  if (r.demo) { if (st && S.autoSpeed && !r.stream && r.moved && sim.wanted > 0 && r.stepI !== st.i) sim.wanted = st.step.speed; sim.tick(r.paused ? 0 : dt); r.speed = sim.speed; } else r.speed = treadmill.liveSpeed;
   const road = r.route.at(s.dist).grade, bump = road * S.difficulty / 100;
   const wanted = r.plan ? st?.step.incline ?? 0 : bump, grade = r.demo ? (r.plan ? wanted : road) : treadmill.incline;
   if (!r.paused) {
@@ -269,7 +301,7 @@ function tick() {
     if (moving && !r.moved) r.moved = true; if (r.pacer) { r.pacer.hold = !moving; r.pacer.s += (6 + r.pacer.speed / 3.6 * s.time - r.pacer.s) * .3; } // calé sur le chrono, pas sur l'affichage
     $('#wait')?.toggleAttribute('hidden', moving || r.moved && r.demo && r.speed > 0);
     if (r.moved && !moving) { const w = $('#wait'); w.hidden = false; $('h2', w).textContent = 'Pause automatique'; $('p', w).textContent = !r.demo && !treadmill.connected ? 'Le tapis est déconnecté, reconnexion en cours…' : 'Le chrono reprend dès que tu cours.'; }
-    if (!r.demo && !(r.plan && !st)) r.pilot.tick(now, treadmill, { speed: r.plan && S.autoSpeed ? st?.step.speed : null, incline: S.autoIncline ? wanted : null, block: st?.i ?? null, cap: S.maxSpeed });
+    if (!r.demo && !r.stream && !(r.plan && !st)) r.pilot.tick(now, treadmill, { speed: r.plan && S.autoSpeed ? st?.step.speed : null, incline: S.autoIncline ? wanted : null, block: st?.i ?? null, cap: S.maxSpeed });
   } else if (r.pacer) r.pacer.hold = true;
   set('tm', fmtTime(s.time)); set('sp', fmtNum(r.speed)); set('pc', fmtPace(r.speed)); set('ds', fmtNum(s.dist / 1000, 2)); set('hr', belt.live ? String(belt.live) : '–'); set('kc', String(Math.round(s.kcal)));
   set('gr', r.demo || r.plan ? fmtNum(grade, r.plan ? 0 : 1) : fmtNum(road)); set('grl', r.demo || r.plan ? 'pente' : `pente · tapis ${fmtNum(treadmill.incline, 0)}`); set('sv', fmtNum(sim.wanted) + ' km/h');
@@ -284,6 +316,7 @@ function tick() {
       const off = r.speed - step.speed; set('lf', fmtTime(sec)); set('ht', r.speed < .4 || s.time - step.start < 8 ? '' : r.pilot.override ? 'Tu as la main jusqu’au prochain bloc' : off < -.6 ? 'Accélère un peu' : off > .6 ? 'Ralentis un peu' : '');
     } else if (!r.done) { r.done = true; beep(900, .6); $('#wo').innerHTML = '<h3>Séance terminée</h3><p>Ralentis tranquillement, puis arrête le tapis.</p>'; }
   }
+  if (r.stream) bubble.update(bubbleState({ plan: r.plan, at: st, time: s.time, dist: s.dist, speed: r.speed, hr: belt.live, paused: r.paused, moved: r.moved }));
 }
 function pause() {
   if (!run || run.paused) return; run.paused = true;
@@ -292,14 +325,14 @@ function pause() {
 }
 const resume = () => { run.paused = false; run.lastT = performance.now(); layer.innerHTML = ''; };
 function finish() {
-  const s = run.s; clearInterval(run.timer); lock?.release().catch(() => {}); lock = null;
+  const s = run.s; run.stop(); bubble.close(); lock?.release().catch(() => {}); lock = null;
   if (s.dist < 50) { endRun(); toast('Course trop courte, non enregistrée.'); return; }
   if (!s.demo) { db.history.unshift(s.summary()); db.history.length = Math.min(500, db.history.length); save(); }
   const st = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
   openLayer(`<div class="top"><h2>${esc(s.title)}</h2></div>${s.demo ? '<p class="note">Course en mode démo : elle ne compte pas dans ton total.</p>' : ''}<div class="stats">${st(fmtNum(s.dist / 1000, 2), 'km')}${st(fmtTime(s.time), 'durée')}${st(fmtPace(s.avgSpeed), 'min/km en moyenne')}${st(Math.round(s.climb) + ' m', 'dénivelé positif')}${st(Math.round(s.kcal), 'kcal estimées')}${st(s.avgHr || '–', 'bpm en moyenne')}</div>${s.splits.length ? `<div class="panel">${s.splits.map((t, i) => `<div class="row"><div>Kilomètre ${i + 1}</div><b>${fmtTime(t)}</b></div>`).join('')}</div>` : ''}<div class="acts" style="margin-top:20px"><button class="btn" id="hm">Retour à l’accueil</button>${s.demo ? '' : '<button class="btn alt" id="tcx">Exporter pour Garmin ou Strava</button>'}</div>`, { soft: false });
   $('#hm').onclick = endRun; if (!s.demo) $('#tcx').onclick = () => download(`foulee-${new Date(s.start).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tcx`, toTcx(s), 'application/xml');
 }
-function endRun() { clearInterval(run?.timer); run = null; world?.dispose(); world = null; home(); }
+function endRun() { run?.stop?.(); bubble.close(); run = null; world?.dispose(); world = null; home(); }
 addEventListener('beforeunload', (e) => { if (run?.moved) e.preventDefault(); });
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (run) { if (!run.paused) pause(); else if ($('#rs')) resume(); } else if (layer.innerHTML) closeLayer(); else if (!['home', 'choose'].includes(document.body.className)) home(); return; }

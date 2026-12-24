@@ -15,3 +15,7 @@ Personnages : sculptés par `node tools/runner/build.mjs`, qui écrit `public/da
 Protocoles gérés : FTMS et FitShow (d'après le projet libre qdomyos-zwift). Rendu : three.js (licence MIT). Police : Rubik (licence OFL).
 
 **Parc de la Tête d'Or** : reconstitué à l'échelle 1 avec les données © contributeurs OpenStreetMap (licence ODbL) et IGN LiDAR HD, BD ORTHO, RGE ALTI (Licence Ouverte 2.0). `public/data/parc.gz` est produit par les scripts de `tools/parc` à partir de ces sources (non incluses).
+
+## Entraînement avec une vidéo
+Dans **Entraînement**, choisis ta séance, puis **Avec une vidéo**. Une fenêtre flottante affiche le bloc en cours, le temps restant et la vitesse à tenir par-dessus Netflix, Prime Video, HBO Max, etc. La vitesse et la pente automatiques sont coupées dans ce mode.
+Code : `public/js/stream.js` (fenêtre) et `public/js/clock.js` (minuteur qui continue en arrière-plan).
