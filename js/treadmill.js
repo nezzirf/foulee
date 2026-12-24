@@ -1,8 +1,8 @@
 import * as P from './protocol.js';
+import { every, sleep } from './clock.js';
 
 const FTMS = 0x1826, FITSHOW = 0xfff0, HEART = 0x180d;
 const uuid = (n) => `0000${n.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const STALE_MS = 4000;
 const TRIES = 4;
 const limit = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('pas de réponse')), ms); })]).finally(() => clearTimeout(t)); };
@@ -61,7 +61,7 @@ export class Treadmill extends Device {
     finally { if (this.#device === device || !this.#device) this.#opening = false; }
   }
   async #open(ftmsWait) {
-    this.set('connecting'); clearInterval(this.#poll); this.#cp = this.#write = null; this.#queue = Promise.resolve();
+    this.set('connecting'); this.#poll?.(); this.#cp = this.#write = null; this.#queue = Promise.resolve();
     const gatt = await limit(this.#device.gatt.connect(), 12000);
     const t0 = performance.now(); this.say('Liaison ouverte, lecture des services…');
     const services = await limit(gatt.getPrimaryServices(), 30000).catch((e) => { throw new Error(`${e.message} (après ${Math.round(performance.now() - t0)} ms)`); });
@@ -126,12 +126,12 @@ export class Treadmill extends Device {
     for (const c of [P.fsUser(this.userWeight ?? 70), P.FS_INFO_SPEED, P.FS_INFO_INCLINE]) {
       await this.#send(write, P.fitshowFrame(c)); await sleep(150);
     }
-    clearInterval(this.#poll);
+    this.#poll?.();
     let busy = false;
-    this.#poll = setInterval(async () => {
+    this.#poll = every(500, async () => {
       if (busy) return; busy = true;
       await this.#send(write, P.fitshowFrame(P.FS_STATUS), true); busy = false;
-    }, 500);
+    });
   }
   #fitshow(m) {
     if (m.type === 'speedRange' && m.max > 0) { this.maxSpeed = m.max; this.minSpeed = m.min; this.canControl = true; this.emit(); }
@@ -175,14 +175,14 @@ export class Treadmill extends Device {
   }
 
   #lost = async () => {
-    clearInterval(this.#poll); this.speed = 0; this.running = false;
+    this.#poll?.(); this.speed = 0; this.running = false;
     if (!this.#wanted || this.#opening) return; // pendant l'ouverture, c'est insist() qui relance
     this.say('Connexion perdue');
     const d = this.#device; this.set('connecting');
     try { if (await this.#insist(d)) this.say('Reconnecté'); } catch (e) { this.say('Abandon : ' + e.message); if (this.#device === d) this.disconnect(); }
   };
   disconnect() {
-    this.#wanted = false; clearInterval(this.#poll);
+    this.#wanted = false; this.#poll?.();
     this.#device?.removeEventListener('gattserverdisconnected', this.#lost);
     this.#device?.gatt?.disconnect(); this.#device = null; this.#cp = null; this.#write = null;
     this.speed = 0; this.running = false; this.canControl = false; this.protocol = null; this.set('off');
