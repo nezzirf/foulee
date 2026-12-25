@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { APPS, appLink, bubbleState } from '../public/js/stream.js';
+import { APPS, appLink, bubbleState, timeHidden } from '../public/js/stream.js';
 import { WORKOUTS, build, stepAt } from '../public/js/workouts.js';
 const plan = build(WORKOUTS.find((w) => w.id === '3030'), { vma: 12, maxSpeed: 14 });
 const at = (time, speed, o = {}) => bubbleState({ plan, at: stepAt(plan, time), time, dist: 0, speed, hr: 0, moved: true, ...o });
@@ -13,4 +13,9 @@ test('bulle : arrêt, pause, fin', () => {
 });
 test('liens des applis', () => {
   const n = APPS[0]; assert.equal(appLink(n, false), 'https://www.netflix.com/browse'); assert.equal(appLink(n, true), 'intent://www.netflix.com/browse#Intent;scheme=https;package=com.netflix.mediaclient;end'); assert.equal(appLink(APPS.at(-1), true), null);
+});
+test('temps caché : revient au toucher, à l’arrêt, en pause et à 5 s de la fin', () => {
+  const h = (o) => timeHidden({ on: true, left: 20, speed: 8, paused: false, now: 9000, peek: 0, ...o });
+  assert.equal(h(), true); for (const o of [{ on: false }, { left: 5 }, { speed: 0 }, { paused: true }, { peek: 9500 }]) assert.equal(h(o), false, JSON.stringify(o));
+  const s = at(610, 7.2, { hide: true }); assert.equal(s.big, ''); assert.equal(s.time, null); assert.equal(s.done, 0); assert.equal(s.title, 'Vite'); assert.equal(s.target, 12);
 });

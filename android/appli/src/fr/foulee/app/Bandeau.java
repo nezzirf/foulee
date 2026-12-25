@@ -39,7 +39,7 @@ final class Bandeau extends View {
       int e = s.optInt("ecart"); String bpm = s.optString("bpm"); int n = bpm.isEmpty() ? 3 : 4;
       colonne(c, 0, n, w, h, s.optString("vitesse"), e > 0 ? "km/h, accélère" : e < 0 ? "km/h, ralentis" : "km/h", e != 0 ? 0xFFFFE08A : 0xFFFFFFFF);
       colonne(c, 1, n, w, h, s.optString("km"), "km", 0xFFFFFFFF);
-      colonne(c, 2, n, w, h, s.optString("duree"), "durée", 0xFFFFFFFF);
+      if (!s.optString("duree").isEmpty()) colonne(c, 2, n, w, h, s.optString("duree"), "durée", 0xFFFFFFFF); // vide : temps caché
       if (n == 4) colonne(c, 3, n, w, h, bpm, "bpm", 0xFFFFFFFF);
     }
   }

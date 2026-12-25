@@ -12,12 +12,12 @@ import org.json.JSONObject;
 /** Garde les deux bandeaux au-dessus des autres applis, et l'appli active derrière la vidéo. */
 public final class Bandeaux extends Service {
   static final String FIN = "fr.foulee.app.FIN";
-  interface Suivi { void bandeaux(boolean ouverts); void reveiller(); }
+  interface Suivi { void bandeaux(boolean ouverts); void reveiller(); void toucher(); }
   static Bandeaux actif; static Suivi suivi;
   static JSONObject etat = new JSONObject(); static int fond = 55, taille = 64;
 
   private final Handler h = new Handler(Looper.getMainLooper());
-  private WindowManager wm; private Bandeau haut, bas; private long recu;
+  private WindowManager wm; private Bandeau haut, bas; private View capteur; private long recu;
 
   /** Si la page ne donne plus de nouvelles, on la relance ; si elle reste muette, le bandeau le dit. */
   private final Runnable garde = new Runnable() {
@@ -41,7 +41,8 @@ public final class Bandeaux extends Service {
     if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(1, n);
     if (haut == null) {
       wm = getSystemService(WindowManager.class); haut = new Bandeau(this, true); bas = new Bandeau(this, false);
-      try { wm.addView(haut, place(true)); wm.addView(bas, place(false)); }
+      capteur = new View(this); capteur.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE && suivi != null) suivi.toucher(); return false; });
+      try { wm.addView(haut, place(true)); wm.addView(bas, place(false)); wm.addView(capteur, point()); }
       catch (RuntimeException e) { android.util.Log.e("Foulee", "bandeaux refusés", e); stopSelf(); return START_NOT_STICKY; }
       actif = this; actualiser(); regler(); garde.run(); if (suivi != null) suivi.bandeaux(true);
     }
@@ -58,13 +59,23 @@ public final class Bandeaux extends Service {
     p.setTitle(enHaut ? "Foulée haut" : "Foulée bas"); return p;
   }
 
+  /**
+   * Un point invisible, prévenu de chaque appui ailleurs sur l'écran. L'appui arrive quand même à la vidéo,
+   * et Android ne dit pas où il a eu lieu.
+   */
+  private static WindowManager.LayoutParams point() {
+    WindowManager.LayoutParams p = new WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSPARENT);
+    p.gravity = Gravity.TOP | Gravity.LEFT; p.setTitle("Foulée appui"); return p;
+  }
+
   void actualiser() { recu = SystemClock.elapsedRealtime(); haut.fige = false; haut.s = bas.s = etat; haut.invalidate(); bas.invalidate(); }
   void regler() { haut.fond = bas.fond = fond / 100f; wm.updateViewLayout(haut, place(true)); wm.updateViewLayout(bas, place(false)); haut.invalidate(); bas.invalidate(); }
 
   @Override public void onTaskRemoved(Intent i) { stopSelf(); }
   @Override public void onDestroy() {
     h.removeCallbacksAndMessages(null);
-    if (haut != null) for (View v : new View[] { haut, bas }) if (v.isAttachedToWindow()) wm.removeViewImmediate(v);
+    if (haut != null) for (View v : new View[] { haut, bas, capteur }) if (v.isAttachedToWindow()) wm.removeViewImmediate(v);
     if (actif == this) actif = null; if (suivi != null) suivi.bandeaux(false); super.onDestroy();
   }
 }

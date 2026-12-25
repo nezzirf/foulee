@@ -37,7 +37,7 @@ public final class Appli extends Activity implements Bandeaux.Suivi {
     if (Build.VERSION.SDK_INT >= 28) getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
     web = new Toile(this); web.setBackgroundColor(0xFFECEFF0); setContentView(web);
     WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setTextZoom(100); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
-    s.setUserAgentString(s.getUserAgentString() + " FouleeAppli/1");
+    s.setUserAgentString(s.getUserAgentString() + " FouleeAppli/2");
     web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
     web.addJavascriptInterface(new Object() {
       @JavascriptInterface public void appel(int id, String cmd, String args) { h.post(() -> recevoir(id, cmd, args)); }
@@ -113,6 +113,7 @@ public final class Appli extends Activity implements Bandeaux.Suivi {
   private static void mesurer(JSONObject a) { Bandeaux.fond = Math.max(10, Math.min(100, a.optInt("fond", 55))); Bandeaux.taille = Math.max(44, Math.min(110, a.optInt("taille", 64))); }
   private void retirer() { stopService(new Intent(this, Bandeaux.class)); }
   @Override public void bandeaux(boolean ouverts) { if (web != null) web.garder(ouverts); evenement("bandeaux", ouverts); }
+  @Override public void toucher() { evenement("toucher", true); }
   @Override public void reveiller() { evenement("tic", true); }
   private void demanderNotifications() {
     SharedPreferences p = getPreferences(MODE_PRIVATE);
