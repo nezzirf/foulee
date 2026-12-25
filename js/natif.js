@@ -83,5 +83,5 @@ export class Bandeaux {
 }
 
 /** Version de l'appli installée (0 hors de l'appli), et la dernière publiée. */
-export const VERSION = +(/FouleeAppli\/(\d+)/.exec(globalThis.navigator?.userAgent ?? '')?.[1] ?? 0), DERNIERE = 3;
+export const VERSION = +(/FouleeAppli\/(\d+)/.exec(globalThis.navigator?.userAgent ?? '')?.[1] ?? 0), DERNIERE = 4;
 export const natif = globalThis.FouleeNatif ? relier(globalThis.FouleeNatif) : null;
