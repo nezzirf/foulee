@@ -37,7 +37,7 @@ public final class Appli extends Activity implements Bandeaux.Suivi {
     if (Build.VERSION.SDK_INT >= 28) getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
     web = new Toile(this); web.setBackgroundColor(0xFFECEFF0); setContentView(web);
     WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setTextZoom(100); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
-    s.setUserAgentString(s.getUserAgentString() + " FouleeAppli/2");
+    s.setUserAgentString(s.getUserAgentString() + " FouleeAppli/3");
     web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
     web.addJavascriptInterface(new Object() {
       @JavascriptInterface public void appel(int id, String cmd, String args) { h.post(() -> recevoir(id, cmd, args)); }

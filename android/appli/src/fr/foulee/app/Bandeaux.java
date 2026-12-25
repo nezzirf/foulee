@@ -17,7 +17,7 @@ public final class Bandeaux extends Service {
   static JSONObject etat = new JSONObject(); static int fond = 55, taille = 64;
 
   private final Handler h = new Handler(Looper.getMainLooper());
-  private WindowManager wm; private Bandeau haut, bas; private View capteur; private long recu;
+  private WindowManager wm; private Bandeau haut, bas; private View horloge; private boolean cache; private long recu;
 
   /** Si la page ne donne plus de nouvelles, on la relance ; si elle reste muette, le bandeau le dit. */
   private final Runnable garde = new Runnable() {
@@ -41,8 +41,8 @@ public final class Bandeaux extends Service {
     if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(1, n);
     if (haut == null) {
       wm = getSystemService(WindowManager.class); haut = new Bandeau(this, true); bas = new Bandeau(this, false);
-      capteur = new View(this); capteur.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE && suivi != null) suivi.toucher(); return false; });
-      try { wm.addView(haut, place(true)); wm.addView(bas, place(false)); wm.addView(capteur, point()); }
+      horloge = new View(this); horloge.setOnTouchListener((v, e) -> { int a = e.getActionMasked(); if ((a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_OUTSIDE) && suivi != null) suivi.toucher(); return true; });
+      try { wm.addView(haut, place(true)); wm.addView(bas, place(false)); wm.addView(horloge, zone()); }
       catch (RuntimeException e) { android.util.Log.e("Foulee", "bandeaux refusés", e); stopSelf(); return START_NOT_STICKY; }
       actif = this; actualiser(); regler(); garde.run(); if (suivi != null) suivi.bandeaux(true);
     }
@@ -60,22 +60,28 @@ public final class Bandeaux extends Service {
   }
 
   /**
-   * Un point invisible, prévenu de chaque appui ailleurs sur l'écran. L'appui arrive quand même à la vidéo,
-   * et Android ne dit pas où il a eu lieu.
+   * Zone de l'horloge, au milieu du bandeau du haut : elle prend l'appui, la vidéo ne le voit pas.
+   * Active seulement quand le temps est caché ; le reste de l'écran appartient toujours à la vidéo.
+   * Si Android la prévient aussi des appuis ailleurs, le temps s'affiche de la même façon.
    */
-  private static WindowManager.LayoutParams point() {
-    WindowManager.LayoutParams p = new WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSPARENT);
-    p.gravity = Gravity.TOP | Gravity.LEFT; p.setTitle("Foulée appui"); return p;
+  private WindowManager.LayoutParams zone() {
+    android.util.DisplayMetrics d = getResources().getDisplayMetrics();
+    WindowManager.LayoutParams p = new WindowManager.LayoutParams(Math.round(Math.max(d.widthPixels * .24f, 160 * d.density)), Math.round(Math.max(taille, 60) * d.density), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        | (cache ? 0 : WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE), PixelFormat.TRANSLUCENT);
+    p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; p.alpha = .8f; if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
+    if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+    p.setTitle("Foulée horloge"); return p;
   }
 
-  void actualiser() { recu = SystemClock.elapsedRealtime(); haut.fige = false; haut.s = bas.s = etat; haut.invalidate(); bas.invalidate(); }
-  void regler() { haut.fond = bas.fond = fond / 100f; wm.updateViewLayout(haut, place(true)); wm.updateViewLayout(bas, place(false)); haut.invalidate(); bas.invalidate(); }
+  void actualiser() { recu = SystemClock.elapsedRealtime(); haut.fige = false; haut.s = bas.s = etat; haut.invalidate(); bas.invalidate(); boolean c = etat.optBoolean("cache"); if (c != cache) { cache = c; wm.updateViewLayout(horloge, zone()); } }
+  void regler() { haut.fond = bas.fond = fond / 100f; wm.updateViewLayout(haut, place(true)); wm.updateViewLayout(bas, place(false)); wm.updateViewLayout(horloge, zone()); haut.invalidate(); bas.invalidate(); }
 
+  @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); if (haut != null && horloge.isAttachedToWindow()) regler(); }
   @Override public void onTaskRemoved(Intent i) { stopSelf(); }
   @Override public void onDestroy() {
     h.removeCallbacksAndMessages(null);
-    if (haut != null) for (View v : new View[] { haut, bas, capteur }) if (v.isAttachedToWindow()) wm.removeViewImmediate(v);
+    if (haut != null) for (View v : new View[] { haut, bas, horloge }) if (v.isAttachedToWindow()) wm.removeViewImmediate(v);
     if (actif == this) actif = null; if (suivi != null) suivi.bandeaux(false); super.onDestroy();
   }
 }

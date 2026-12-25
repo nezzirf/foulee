@@ -32,6 +32,10 @@ final class Bandeau extends View {
       texte(c, fige ? "Foulée ne répond plus" : s.optString("titre"), m, h * (but.isEmpty() ? .62f : .42f), h * .33f, fige ? 0xFFFFE08A : 0xFFFFFFFF, gras, Paint.Align.LEFT, w * .36f);
       if (!but.isEmpty()) texte(c, but, m, h * .81f, h * .31f, 0xFFFFFFFF, moyen, Paint.Align.LEFT, w * .36f);
       texte(c, s.optString("reste"), w / 2, h * .75f, h * .70f, ton, gras, Paint.Align.CENTER, w * .2f);
+      if (s.optBoolean("cache") && !fige) { // temps caché : une horloge à toucher
+        float r = h * .24f, x = w / 2, y = h * .47f; p.setColor(0xFFFFFFFF); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(h * .045f); p.setStrokeCap(Paint.Cap.ROUND); p.setShadowLayer(h * .05f, 0, 0, 0xE6000000);
+        c.drawCircle(x, y, r, p); c.drawLine(x, y, x, y - r * .58f, p); c.drawLine(x, y, x + r * .42f, y + r * .2f, p); p.setStyle(Paint.Style.FILL); p.clearShadowLayer();
+      }
       String suite = s.optString("suite"), petit = s.optString("petit");
       if (!petit.isEmpty()) texte(c, petit, w - m, h * .38f, h * .25f, 0xFFDDE6E3, moyen, Paint.Align.RIGHT, w * .36f);
       texte(c, suite, w - m, h * (petit.isEmpty() ? .62f : .79f), h * .29f, 0xFFFFFFFF, moyen, Paint.Align.RIGHT, w * .36f);
