@@ -7,5 +7,5 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 test('mode hors ligne : tous les fichiers sont dans la liste', () => {
   const list = JSON.parse(readFileSync(new URL('sw.js', dir), 'utf8').match(/FILES = (\[.*?\]);/s)[1]);
-  for (const d of ['js', 'vendor', 'img']) for (const f of readdirSync(new URL(d + '/', dir))) if (!f.endsWith('.txt')) assert.ok(list.includes(d + '/' + f), d + '/' + f);
+  for (const d of ['js', 'vendor', 'data', 'img', 'img/coureur', 'img/decor']) for (const f of readdirSync(new URL(d + '/', dir))) if (f.includes('.') && !f.endsWith('.txt')) assert.ok(list.includes(d + '/' + f), d + '/' + f);
 });

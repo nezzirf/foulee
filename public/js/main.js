@@ -2,6 +2,7 @@ import * as T from '../vendor/three.module.js';
 import { Treadmill, HeartBelt, SimTreadmill, Pilot } from './treadmill.js';
 import { World, Route, ROUTES, PLACES, Studio } from './world.js';
 import { loadParc } from './parc.js';
+import { loadDecor } from './nature.js';
 import { DEFAULT_LOOK, loadRunner } from './runner.js';
 import * as Profiles from './profiles.js';
 import * as Import from './import.js';
@@ -42,14 +43,22 @@ const canvas = document.getElementById('gl');
 let gl = null; try { gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: location.search.includes('thumb') }); } catch { toast('La 3D est indisponible : active l’accélération graphique du navigateur.'); }
 if (gl) { gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.toneMapping = T.NeutralToneMapping; gl.setClearAlpha(0); }
 try { await loadRunner(); } catch { toast('Le coureur n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis rouvre l’appli.'); }
-const studio = new Studio(db.look);
+const studio = new Studio(db.look, gl);
 let world = null, run = null, last = performance.now();
-function size() { if (!gl) return; gl.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'haute' ? 1.75 : 1)); gl.setSize(innerWidth, innerHeight, false); if (world) { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); } }
+// Fluidité : si l'appareil ne suit pas, l'image est calculée un peu moins fine, puis les ombres s'allègent. Elle remonte quand il a de la marge.
+const CRANS = [1, .86, .74, .62, .52], flow = { eco: 0, t: 0, n: 0, calm: 0, top: 0 };
+function pace(ms) {
+  if (ms > 400) { flow.t = flow.n = 0; return; } flow.t += ms; if (++flow.n < 8 || flow.t < 1600) return; const avg = flow.t / flow.n; flow.t = flow.n = 0; let e = flow.eco;
+  if (avg > 26) { flow.calm = 0; if (!e) flow.base = avg; if (e === 3 && avg > flow.base * .9) { flow.lock = true; e = 1; } else if (!flow.lock && e < CRANS.length - 1) { flow.top = e + 1; e++; } } else if (avg < 18.5) { if (++flow.calm > 14 && e > 0 && (e > flow.top || flow.calm > 60)) { e--; flow.calm = 0; } } else flow.calm = 0;
+  if (e !== flow.eco) { flow.eco = e; size(); } if (world) world.eco = flow.eco;
+}
+function size() { if (!gl) return; gl.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'haute' ? 1.75 : 1) * CRANS[flow.eco]); gl.setSize(innerWidth, innerHeight, false); if (world) { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); } }
 addEventListener('resize', size); size();
 function frame(now) {
-  requestAnimationFrame(frame); const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  requestAnimationFrame(frame); const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
   if (!gl) return;
   if (run && world) {
+    if (!thumb) pace(ms);
     run.shown += run.speed / 3.6 * dt; run.shown += (run.s.dist - run.shown) * Math.min(1, dt * 1.5); // lisse entre deux mesures
     world.update(dt, run.shown, run.paused ? 0 : run.speed, now / 1000); gl.render(world.scene, world.camera);
   } else if (canvas.style.visibility !== 'hidden') { studio.update(dt, innerWidth, innerHeight); gl.render(studio.scene, studio.camera); }
@@ -65,28 +74,44 @@ function openLayer(html, { side = false, soft = true, id = '' } = {}) { backFocu
 function closeLayer() { layer.innerHTML = ''; backFocus?.isConnected && backFocus.focus(); if (document.body.className === 'home') home(); }
 
 /* ---------- Profils ---------- */
+const BODY = { femme: 'Femme', homme: 'Homme' };
 const faces = new Map();
-/** Portrait du coureur, rendu une fois puis gardé en mémoire. */
+const faceId = (look) => 'f' + [...JSON.stringify(look)].reduce((h, c) => (h * 33 ^ c.charCodeAt(0)) >>> 0, 5381).toString(36);
+/** Portrait du coureur, rendu une fois puis gardé en mémoire. Vide tant que ses images se chargent : il se place alors tout seul. */
 function face(look) {
-  const key = JSON.stringify(look); if (faces.has(key)) return faces.get(key); if (!gl) return '';
-  const st = new Studio(look), n = 240, c = document.createElement('canvas'); c.width = c.height = n;
-  st.runner.animate(0, 0); st.runner.root.rotation.y = .32; st.camera.fov = 20; st.camera.aspect = 1; st.camera.position.set(0, 1.66, 1.75); st.camera.lookAt(0, 1.58, 0); st.camera.updateProjectionMatrix();
-  st.scene.traverse((o) => { if (o.material?.isShadowMaterial) o.visible = false; });
-  gl.setPixelRatio(1); gl.setSize(n, n, false); gl.render(st.scene, st.camera); c.getContext('2d').drawImage(canvas, 0, 0, n, n); st.runner.dispose(); size();
-  const url = c.toDataURL(); faces.set(key, url); return url;
+  const id = faceId(look); if (faces.get(id) != null || !gl) return faces.get(id) ?? ''; faces.set(id, '');
+  const st = new Studio(look, gl); st.runner.ready?.then(() => {
+    if (run || !st.runner.mesh) { faces.set(id, null); return st.runner.dispose(); }
+    const n = 240, c = document.createElement('canvas'), y = st.runner.headY; c.width = c.height = n;
+    st.runner.animate(0, 0); st.runner.root.rotation.y = .32; st.camera.fov = 20; st.camera.aspect = 1; st.camera.position.set(0, y + .05, 1.6); st.camera.lookAt(0, y - .055, 0); st.camera.updateProjectionMatrix();
+    st.scene.traverse((o) => { if (o.material?.isShadowMaterial) o.visible = false; });
+    gl.setPixelRatio(1); gl.setSize(n, n, false); gl.render(st.scene, st.camera); c.getContext('2d').drawImage(canvas, 0, 0, n, n); st.runner.dispose(); size();
+    faces.set(id, c.toDataURL()); $$(`[data-face="${id}"]`).forEach((e) => { e.innerHTML = `<img src="${faces.get(id)}" alt="">`; });
+  });
+  return '';
 }
-const avatar = (p) => { const f = face(p.look); return `<i style="background:${p.color}">${f ? `<img src="${f}" alt="">` : esc(p.settings.name[0]?.toUpperCase() ?? '?')}</i>`; };
+const pic = (look, tag, letter = '') => { const f = face(look); return `<i data-face="${faceId(look)}" ${tag}>${f ? `<img src="${f}" alt="">` : esc(letter)}</i>`; };
+const avatar = (p) => pic(p.look, `style="background:${p.color}"`, p.settings.name[0]?.toUpperCase() ?? '?');
 const total = (p) => fmtNum(p.history.reduce((a, h) => a + h.dist, 0) / 1000);
-function choose(p) { db = p; S = p.settings; store.last = p.id; picked = WORKOUTS[0].id; pacer = 0; save(); studio.runner.setLook(db.look); size(); home(); }
+/** Silhouette du coureur : demandée une seule fois, modifiable dans le vestiaire. */
+function askBody(p) {
+  openLayer(`<div class="top"><h2>Choisis ta silhouette</h2></div><p class="note">Tu pourras la changer dans le vestiaire, avec le reste de ta tenue.</p><div class="people pair">${Object.entries(BODY).map(([b, n]) => `<button class="person" data-b="${b}">${pic({ ...p.look, body: b }, `style="background:${p.color}"`)}<b>${n}</b></button>`).join('')}</div>`, { soft: false });
+  $$('[data-b]').forEach((b) => b.onclick = () => { p.look.body = b.dataset.b; layer.innerHTML = ''; choose(p); });
+}
+function choose(p) { if (!p.look.body) return askBody(p); db = p; S = p.settings; store.last = p.id; picked = WORKOUTS[0].id; pacer = 0; save(); studio.runner.setLook(db.look); size(); home(); }
 function who() {
   screen('choose', `<div class="whoami"><h1>${store.profiles.length ? 'Qui court ?' : 'Bienvenue dans Foulée'}</h1><div class="people">${store.profiles.map((p) => `<button class="person" data-p="${esc(p.id)}">${avatar(p)}<b>${esc(p.settings.name)}</b><span>${total(p)} km</span></button>`).join('')}<button class="person new" id="newp"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></i><b>${store.profiles.length ? 'Ajouter' : 'Créer mon profil'}</b><span>&nbsp;</span></button></div></div>`);
   $$('[data-p]').forEach((b) => b.onclick = () => choose(store.profiles.find((p) => p.id === b.dataset.p)));
   $('#newp').onclick = newProfile;
 }
 function newProfile() {
-  openLayer(`<div class="top"><h2>Nouveau profil</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><form id="pf"><div class="panel"><label class="row"><div>Prénom</div><input type="text" id="pn" maxlength="24" required autocomplete="off"></label><label class="row"><div>Poids<small>Pour estimer les calories</small></div><input type="number" id="pw" min="30" max="200" value="70" required>kg</label><label class="row"><div>VMA<small>Ta vitesse maximale tenue environ 6 min. Laisse 12 si tu ne sais pas.</small></div><input type="number" id="pv" min="6" max="24" step=".5" value="12" required>km/h</label></div><div class="acts" style="margin-top:20px"><button class="btn">Créer le profil</button></div></form>`, { soft: false });
+  openLayer(`<div class="top"><h2>Nouveau profil</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><form id="pf"><div class="panel"><label class="row"><div>Prénom</div><input type="text" id="pn" maxlength="24" required autocomplete="off"></label><label class="row"><div>Poids<small>Pour estimer les calories</small></div><input type="number" id="pw" min="30" max="200" value="70" required>kg</label><label class="row"><div>VMA<small>Ta vitesse maximale tenue environ 6 min. Laisse 12 si tu ne sais pas.</small></div><input type="number" id="pv" min="6" max="24" step=".5" value="12" required>km/h</label><div class="row"><div id="pb">Silhouette</div><div class="sws" role="group" aria-labelledby="pb">${Object.entries(BODY).map(([b, n]) => `<button type="button" class="opt" data-b="${b}" aria-pressed="false">${n}</button>`).join('')}</div></div></div><p class="note warn" id="pe" role="alert" hidden>Choisis une silhouette pour ton coureur.</p><div class="acts" style="margin-top:20px"><button class="btn">Créer le profil</button></div></form>`, { soft: false });
+  let body = null; $$('[data-b]').forEach((b) => b.onclick = () => { body = b.dataset.b; $('#pe').hidden = true; $$('[data-b]').forEach((x) => x.setAttribute('aria-pressed', x === b)); });
   $('#pn').focus();
-  $('#pf').onsubmit = (e) => { e.preventDefault(); const name = $('#pn').value.trim(); if (!name) return $('#pn').focus(); choose(Profiles.add(store, { name, weight: +$('#pw').value, vma: +$('#pv').value }, BASE)); };
+  $('#pf').onsubmit = (e) => {
+    e.preventDefault(); const name = $('#pn').value.trim(); if (!name) return $('#pn').focus(); if (!body) { $('#pe').hidden = false; return $('[data-b]').focus(); }
+    const p = Profiles.add(store, { name, weight: +$('#pw').value, vma: +$('#pv').value }, BASE); p.look.body = body; choose(p);
+  };
 }
 
 /* ---------- Accueil ---------- */
@@ -137,7 +162,7 @@ function settings() {
    ${sw('autoIncline', 'Pente automatique', 'Le tapis s’incline selon le parcours ou la séance')}
    <label class="row"><div>Intensité des côtes<small>À 50 %, une côte de 8 % devient 4 sur le tapis</small></div><input type="range" data-k="difficulty" min="10" max="100" step="10" value="${S.difficulty}"><output>${S.difficulty} %</output></label>
    ${sw('autoSpeed', 'Vitesse automatique en séance', 'Le tapis change seul de vitesse à chaque bloc. Accroche toujours la clé de sécurité.')}</div>
-   <div class="panel"><label class="row"><div>Qualité graphique<small>Passe en légère si l’image saccade</small></div><select data-k="quality"><option value="haute" ${S.quality === 'haute' ? 'selected' : ''}>Haute</option><option value="legere" ${S.quality !== 'haute' ? 'selected' : ''}>Légère</option></select></label>${sw('bots', 'Coureurs virtuels', 'Animent les parcours')}${sw('sound', 'Bips', 'Décompte avant chaque bloc')}</div><div class="acts" style="margin-top:18px"><button class="btn small alt" id="delp">Supprimer ce profil</button></div>`, { side: true });
+   <div class="panel"><label class="row"><div>Qualité graphique<small>Passe en légère si l’image saccade</small></div><select data-k="quality"><option value="haute" ${S.quality === 'haute' ? 'selected' : ''}>Haute</option><option value="legere" ${S.quality !== 'haute' ? 'selected' : ''}>Légère</option></select></label>${sw('bots', 'Coureurs virtuels', 'Animent les parcours')}${sw('sound', 'Bips', 'Décompte avant chaque bloc')}</div><div class="acts" style="margin-top:18px"><button class="btn small alt" id="delp">Supprimer ce profil</button></div><p class="credit">Corps et visages : MakeHuman (CC0). Foulée : captures de mocap.cs.cmu.edu (NSF EIA-0196217). Ciels, sols et feuillages : Poly Haven (CC0).</p>`, { side: true });
   $('#swap').onclick = who;
   $('#delp').onclick = () => { if (!confirm(`Supprimer le profil de ${S.name} ? Ses courses, ses séances et sa tenue seront effacées pour de bon.`)) return; store.profiles = store.profiles.filter((p) => p !== db); store.last = null; save(); who(); };
   $$('[data-k]', layer).forEach((el) => {
@@ -221,7 +246,7 @@ function editor(w) {
 /* ---------- Vestiaire ---------- */
 const COL = ['#0f7a5f', '#d8f34e', '#e54a1e', '#f2b632', '#2f6fd6', '#7a4bc2', '#e76f9a', '#1c2626', '#8a9493', '#ffffff'];
 const PARTS = [['Haut', ['top', COL], ['top2', COL, 'Motif'], ['pattern', { uni: 'Uni', chevron: 'Chevrons', bande: 'Bande', rayures: 'Rayures', moitie: 'Bicolore' }]], ['Bas', ['bottom', { short: 'Short', collant: 'Collant', jupe: 'Jupe' }], ['bottomColor', COL]], ['Chaussures', ['shoes', COL]], ['Chaussettes', ['socks', COL]],
-  ['Accessoire', ['head', { aucun: 'Aucun', casquette: 'Casquette', visiere: 'Visière', bandeau: 'Bandeau', bonnet: 'Bonnet' }], ['headColor', COL]], ['Cheveux', ['hairStyle', { court: 'Courts', long: 'Queue-de-cheval', chignon: 'Chignon', afro: 'Afro', rase: 'Rasés' }], ['hair', ['#1d1512', '#4a2d1c', '#6b3f22', '#a8713a', '#d9b36c', '#b5482a', '#a9adad']]], ['Peau', ['skin', ['#f4d0b2', '#e0ac86', '#c98d63', '#a56c46', '#7a4a30', '#4f3022']]]];
+  ['Accessoire', ['head', { aucun: 'Aucun', casquette: 'Casquette', visiere: 'Visière', bandeau: 'Bandeau', bonnet: 'Bonnet' }], ['headColor', COL]], ['Silhouette', ['body', BODY]], ['Cheveux', ['hairStyle', { court: 'Courts', long: 'Queue-de-cheval', chignon: 'Chignon', afro: 'Afro', rase: 'Rasés' }], ['hair', ['#1d1512', '#4a2d1c', '#6b3f22', '#a8713a', '#d9b36c', '#b5482a', '#a9adad']]], ['Peau', ['skin', ['#f4d0b2', '#e0ac86', '#c98d63', '#a56c46', '#7a4a30', '#4f3022']]]];
 function room() {
   studio.mode = 'room'; studio.angle = 0.45;
   screen('room', `<div class="bar" style="pointer-events:auto">${header('Vestiaire')}</div><section class="room-ui" style="pointer-events:auto">${PARTS.map(([t, ...g]) => `<h3>${t}</h3>${g.map(([k, o, sub]) => `${sub ? `<h3>${sub}</h3>` : ''}<div class="sws" style="margin-bottom:10px">${Array.isArray(o) ? o.map((c, i) => `<button class="col" style="background:${c}" data-l="${k}" data-v="${c}" aria-label="${t}, couleur ${i + 1}" aria-pressed="${db.look[k] === c}"></button>`).join('') : Object.entries(o).map(([v, n]) => `<button class="opt" data-l="${k}" data-v="${v}" aria-pressed="${db.look[k] === v}">${n}</button>`).join('')}</div>`).join('')}`).join('')}</section>`, true);
@@ -261,14 +286,15 @@ document.addEventListener('visibilitychange', () => { if (run && !document.hidde
 const newRun = ({ route, plan, demo }) => ({ route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), stepI: -1, beepAt: 99, done: false, moved: false, lost: 0 });
 function startRun({ route, plan = null, pacer = 0 }) {
   if (TOUCH && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
-  screen('run', '<div class="hud wait"><h2>Préparation du parcours…</h2></div>');
+  screen('run', '<div class="hud wait"><h2>Préparation du parcours…</h2><i class="load"></i></div>');
   setTimeout(async () => {
     const here = $('.hud.wait'); let parc = null;
     if (gl && ROUTES[route].parc) { try { parc = await loadParc(); } catch { toast('Le parc n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis réessaie.'); return freeRun(); } if (!here?.isConnected) return; }
-    world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots, parc, gl }) : null; size(); canvas.style.visibility = 'visible';
+    if (gl) { try { await loadDecor(ROUTES[route].parc ? 'parc' : route, S.quality === 'haute'); } catch { toast('Le décor n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis réessaie.'); return freeRun(); } if (!here?.isConnected) return; }
+    world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots, parc, gl }) : null; size(); const hare = pacer ? world?.addBot(6, pacer, { top: '#f2b632', top2: '#1c2626', pattern: 'bande', head: 'casquette', headColor: '#f2b632', shoes: '#1c2626' }, 1.5) : null; if (hare) hare.hold = true; if (world) { try { await world.warm(); } catch {} if (!here?.isConnected) return; flow.t = flow.n = 0; flow.lock = false; last = performance.now(); } canvas.style.visibility = 'visible';
     const demo = !treadmill.connected; sim.speed = sim.wanted = 0;
     run = newRun({ route, plan, demo });
-    if (pacer) { run.pacer = world?.addBot(6, pacer, { top: '#f2b632', top2: '#1c2626', pattern: 'bande', head: 'casquette', headColor: '#f2b632', shoes: '#1c2626' }, 1.5); if (run.pacer) run.pacer.hold = true; }
+    run.pacer = hare;
     hud(); wake(); run.stop = every(200, tick);
   }, 60);
 }
@@ -342,6 +368,6 @@ addEventListener('keydown', (e) => {
 
 /* ---------- Démarrage (et vignettes : ?thumb=lac|col|neige|vestiaire) ---------- */
 const thumb = new URLSearchParams(location.search).get('thumb');
-if (thumb && ROUTES[thumb]) { screen('thumb', '', true); const qs = new URLSearchParams(location.search); world = new World(thumb, db.look, { gl, bots: false, quality: qs.get('q') ?? 'haute', parc: ROUTES[thumb].parc ? await loadParc() : null }); world.view = +(qs.get('view') ?? 0); world.free = qs.get('cam')?.split(',').map(Number); const at = +(qs.get('at') ?? { plaine: 2300, lac: 640, col: 1500, neige: 900, parc_tour: 60, parc_lac: 420, parc_jardin: 200 }[thumb]); [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
+if (thumb && ROUTES[thumb]) { screen('thumb', '', true); const qs = new URLSearchParams(location.search); await loadDecor(ROUTES[thumb].parc ? 'parc' : thumb, (qs.get('q') ?? 'haute') === 'haute'); world = new World(thumb, db.look, { gl, bots: false, quality: qs.get('q') ?? 'haute', parc: ROUTES[thumb].parc ? await loadParc() : null }); window.world = world; world.view = +(qs.get('view') ?? 0); world.free = qs.get('cam')?.split(',').map(Number); const at = +(qs.get('at') ?? { plaine: 2300, lac: 640, col: 1500, neige: 900, parc_tour: 60, parc_lac: 420, parc_jardin: 200 }[thumb]); [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
 else if (thumb) { studio.mode = 'thumb'; studio.runner.root.scale.setScalar(1.35); studio.runner.root.position.set(-.62, -.72, 0); studio.angle = -.5; screen('thumb', '', true); studio.scene.background = new T.Color('#6a55b0'); }
 else who();

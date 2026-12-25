@@ -10,7 +10,9 @@ Application de course virtuelle pour tapis Fitness Doctor X-Trail 500.
 
 **Tests** : `npm test`
 
-Personnages : sculptés par `node tools/runner/build.mjs`, qui écrit `public/data/runner.gz`. Textures, arbres, herbe, eau et ciel : `public/js/nature.js`, tout est peint au chargement.
+**Personnages** : corps, visages, peaux et cheveux de MakeHuman (CC0). Foulée tirée de captures de vraies personnes : *The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.* La foulée a été comparée aux mesures de coureurs sur tapis de Fukuchi et al. (doi 10.6084/m9.figshare.4543435), qui ne sont pas incluses.
+
+**Décor** : ciels, sols, écorces, feuillages et herbes photographiés, de Poly Haven (CC0). Affichage dans `public/js/nature.js`. Les scripts qui préparent ces fichiers sont dans `tools`, avec leur mode d'emploi.
 
 Protocoles gérés : FTMS et FitShow (d'après le projet libre qdomyos-zwift). Rendu : three.js (licence MIT). Police : Rubik (licence OFL).
 

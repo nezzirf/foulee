@@ -1,0 +1,27 @@
+# Refabriquer les images et les modèles
+
+Rien ici ne sert à lancer Foulée. Ces scripts reconstruisent `public/data/*.gz` et `public/img/` à partir de sources libres, trop lourdes pour être incluses (environ 1 Go). Ils utilisent Blender 5.2 et le Python fourni avec lui (numpy, OpenImageIO).
+
+| Dossier | Résultat | Sources |
+|---|---|---|
+| `parc` | `data/parc.gz`, `js/parc-routes.js` | OpenStreetMap, IGN |
+| `personnages` | `data/runner.gz`, `img/coureur/` | MakeHuman (CC0), captures de Carnegie Mellon |
+| `decor` | `data/arbres.gz`, `img/decor/` | Poly Haven (CC0) |
+| `vignettes` | `img/*.jpg` | l'appli elle-même |
+
+## Personnages
+1. `skins.py` et `hairtex.py` : peaux, visages, cheveux et tissu.
+2. `gait.py`, `clips.py` : captures de vraies personnes transformées en cycles de foulée, pied posé sans glisser.
+3. `simuler.sh` : vêtements simulés sur ces cycles.
+4. `assembler.sh` : modèles détaillés et légers, rangés dans `runner.gz`.
+
+## Décor
+1. `sol.py` : sols, roches, écorces et murs. `ciel.py` : les quatre ciels.
+2. `cartes.py` photographie feuilles, palmes et herbes de vrais modèles, `feuillage.py` et `herbes.py` en font des planches.
+3. `arbres.py` construit les 30 modèles d'arbres de `arbres.gz`.
+
+Chaque script indique ses arguments dans ses premières lignes.
+
+## Vignettes
+`node vignettes.mjs <public> <sortie> "nom|parcours|distance|côté,recul,hauteur|vers"` puis `reduit.py`. Vues utilisées :
+lac 250 m, col 1500, neige 900, plaine 5200, parc_tour 2500, parc_lac 2360, parc_jardin 146.
