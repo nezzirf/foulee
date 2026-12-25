@@ -1,0 +1,1 @@
+package android.bluetooth.le; public class ScanResult { final android.bluetooth.BluetoothDevice d; final ScanRecord r; ScanResult(android.bluetooth.BluetoothDevice d, ScanRecord r) { this.d = d; this.r = r; } public android.bluetooth.BluetoothDevice getDevice() { return d; } public ScanRecord getScanRecord() { return r; } public int getRssi() { return -60; } }

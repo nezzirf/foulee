@@ -25,7 +25,7 @@ async function insist(device, open, { alive, say, pause }) {
     }
   }
   if (!alive()) return false;
-  throw Object.assign(new Error('le lien avec le tapis ne tient pas. Le plus souvent, le signal est trop faible : rapproche la clé Bluetooth du tapis. Ferme aussi Kinomap sur le téléphone.'), { cause: err });
+  throw Object.assign(new Error('le lien avec le tapis ne tient pas. Le plus souvent, le signal est trop faible : rapproche l’appareil du tapis. Ferme aussi Kinomap sur le téléphone.'), { cause: err });
 }
 
 class Device extends EventTarget {

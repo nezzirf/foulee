@@ -1,0 +1,1 @@
+package android.bluetooth; public class BluetoothAdapter { public BluetoothDevice getRemoteDevice(String a) { return new BluetoothDevice(a, a.equals("AA:01") ? "X-Trail 500" : null); } public android.bluetooth.le.BluetoothLeScanner getBluetoothLeScanner() { return new android.bluetooth.le.BluetoothLeScanner(); } }

@@ -13,13 +13,13 @@ export const APPS = [
 export const appLink = (a, android) => !a.url ? null : android ? `intent://${a.url.slice(8)}#Intent;scheme=https;package=${a.pkg};end` : a.url;
 
 /** Ce que la bulle affiche, à partir de l'état de la course. */
-export function bubbleState({ plan, at, time, dist, speed, hr, paused, moved }) {
+export function bubbleState({ plan, at, time, dist, speed, hr, paused, moved, lost }) {
   const o = { speed, hr, dist, time, tone: '#0f9a76', done: 0, trend: 0 };
   if (!at) return { ...o, title: 'Séance terminée', big: fmtTime(time), target: null, next: 'Ralentis tranquillement', done: 1 };
   const { step, i, left } = at, mx = Math.max(...plan.steps.map((s) => s.speed)), next = plan.steps[i + 1];
   o.tone = step.incline >= 4 ? '#9a6be0' : step.speed / mx > .8 ? '#ff6a3d' : step.speed / mx > .6 ? '#f2b632' : '#1fbf93';
   o.trend = speed < .4 || time - step.start < 8 ? 0 : speed - step.speed < -.6 ? 1 : speed - step.speed > .6 ? -1 : 0;
-  return { ...o, title: paused ? 'En pause' : speed < .4 ? (moved ? 'Pause automatique' : 'Démarre le tapis') : step.label, big: fmtTime(Math.ceil(left)), target: step.speed, incline: step.incline,
+  return { ...o, title: paused ? 'En pause' : lost ? 'Tapis déconnecté' : speed < .4 ? (moved ? 'Pause automatique' : 'Démarre le tapis') : step.label, big: fmtTime(Math.ceil(left)), target: step.speed, incline: step.incline,
     next: next ? `Ensuite : ${next.label}, ${fmtNum(next.speed)} km/h` : 'Dernier bloc', done: 1 - left / step.dur };
 }
 

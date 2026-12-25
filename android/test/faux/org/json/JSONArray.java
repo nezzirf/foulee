@@ -1,0 +1,1 @@
+package org.json; public class JSONArray { final java.util.List<Object> l = new java.util.ArrayList<>(); public JSONArray put(Object o) { l.add(o); return this; } @Override public String toString() { StringBuilder b = new StringBuilder("["); for (Object o : l) { if (b.length() > 1) b.append(','); b.append(JSONObject.ecrire(o)); } return b + "]"; } }
