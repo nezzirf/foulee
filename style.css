@@ -104,3 +104,5 @@ body.stream{background:#101a18}.live{min-height:100%;display:grid;grid-template-
 .nums{display:flex;flex-wrap:wrap;gap:16px 38px;margin-top:20px}.nums b{display:block;font-size:34px;font-weight:600;line-height:1.1}
 .live .side{display:grid;gap:22px;align-content:center}.live #wait h2{font-size:25px;margin-bottom:6px}#go2{display:grid;gap:12px}#go2 .btn{min-height:62px;border-radius:31px;font-size:19px}.live .sim{position:static;padding:0}.live .sim b{color:#fff}
 @media(max-width:760px){.live{grid-template-columns:1fr;align-content:start}.live .lf{font-size:76px}.live .bars{height:46px}}
+.found{display:grid;gap:10px;margin-top:14px;max-height:52dvh;overflow:auto}.found button{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:0 20px;border-radius:var(--r);background:#fff;text-align:left}.found span{color:var(--soft);font-size:15px}
+.live .band{display:grid;gap:14px}.live .band label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:center;gap:14px;color:#cfdbd8}.live .band input{width:100%;min-height:44px}

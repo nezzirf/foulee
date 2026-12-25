@@ -9,12 +9,14 @@ import * as Import from './import.js';
 import { WORKOUTS, build, stepAt } from './workouts.js';
 import { every } from './clock.js';
 import { APPS, appLink, Bubble, bubbleState } from './stream.js';
+import { natif, bluetooth, Bandeaux } from './natif.js';
 import { Session, toTcx, fmtTime, fmtPace, fmtNum } from './session.js';
 
 /* ---------- Données locales ---------- */
+const ANDROID = /Android/.test(navigator.userAgent);
 const TOUCH = matchMedia('(pointer:coarse)').matches;
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-const DEFAULTS = { name: 'Coureur', weight: 70, vma: 12, maxSpeed: 14, autoIncline: false, autoSpeed: false, difficulty: 50, quality: TOUCH ? 'legere' : 'haute', bots: true, sound: true };
+const DEFAULTS = { name: 'Coureur', weight: 70, vma: 12, maxSpeed: 14, autoIncline: false, autoSpeed: false, difficulty: 50, quality: TOUCH ? 'legere' : 'haute', bots: true, sound: true, bandOpacity: 55, bandSize: 64 };
 const BASE = { settings: DEFAULTS, look: DEFAULT_LOOK, routes: ['lac', ...Object.keys(ROUTES).filter((r) => r !== 'lac')] };
 const saved = (() => { try { return localStorage.foulee; } catch { return null; } })();
 const store = Profiles.open(saved, BASE);
@@ -36,6 +38,29 @@ treadmill.addEventListener('change', () => { if ($('#devices') && !devQueued) { 
 belt.addEventListener('change', () => { if ($('#devices')) paintDevices(); });
 let devQueued = false;
 const STATE = { off: 'Non connecté', connecting: 'Connexion…', waiting: 'Connecté, en attente de données', ready: 'Connecté' };
+if (natif) Object.defineProperty(navigator, 'bluetooth', { value: bluetooth(natif, pickDevice), configurable: true });
+/** Liste des appareils Bluetooth trouvés, dans l'appli Android (Chrome affiche la sienne). */
+function pickDevice({ voir, services }) {
+  return new Promise((ok) => {
+    const list = new Map(); let end = false, note = 'Recherche en cours…';
+    const done = (d) => { if (end) return; end = true; clearTimeout(slow); if ($('#pickdev')) devices(); ok(d); };
+    openLayer(`<div class="top"><h2>${services.length ? 'Choisis ton capteur' : 'Choisis ton tapis'}</h2></div><p class="note" id="pn" role="status">${note}</p><div class="found"></div><div class="acts" style="margin-top:18px"><button class="btn alt" id="pno">Annuler</button></div>`, { soft: false, id: 'pickdev' });
+    $('#pno').onclick = () => done(null);
+    const rank = (d) => (services.length || d.services.some((s) => /^0000(1826|fff0)-/.test(s)) ? 0 : 1);
+    const paint = () => {
+      const box = $('#pickdev .found'); if (!box) return done(null);
+      box.innerHTML = [...list.values()].sort((a, b) => rank(a) - rank(b)).map((d) => `<button data-a="${esc(d.a)}"><b>${esc(d.nom || 'Appareil sans nom')}</b><span>${!services.length && !rank(d) ? 'Tapis probable · ' : ''}signal ${d.force > -70 ? 'fort' : d.force > -85 ? 'moyen' : 'faible'}</span></button>`).join('');
+      $$('[data-a]', box).forEach((b) => b.onclick = () => done(list.get(b.dataset.a)));
+    };
+    const slow = setTimeout(() => { if (!list.size && !end && $('#pn')) $('#pn').textContent = services.length ? 'Rien pour l’instant. Mets ta ceinture, ou lance la diffusion cardio sur ta montre.' : 'Rien pour l’instant. Allume le tapis et vérifie qu’aucun autre appareil n’y est connecté.'; }, 9000);
+    voir((d) => {
+      if (end) return; if (!$('#pickdev')) return done(null); if (d.panne) { $('#pn').textContent = 'Recherche impossible : ' + d.panne + '. Attends une minute, puis réessaie.'; return; }
+      const old = list.get(d.a); if (!d.nom && rank(d)) return; // les appareils anonymes sont des dizaines, et jamais le tapis
+      list.set(d.a, { ...d, nom: d.nom || old?.nom, services: old ? [...new Set([...old.services, ...d.services])] : d.services }); $('#pn').textContent = 'Touche ton appareil dans la liste.';
+      if (!old || rank(old) !== rank(list.get(d.a))) paint(); // la liste ne bouge pas sous le doigt
+    });
+  });
+}
 const paintPill = () => { const d = $('#devpill .dot'); if (d) d.className = 'dot ' + treadmill.state; };
 
 /* ---------- Rendu 3D ---------- */
@@ -147,7 +172,7 @@ function paintDevices() {
     + card('chr', belt, 'Capteur cardio', belt.live ? ` · ${belt.live} bpm` : '', 'Ceinture Bluetooth, ou montre en mode diffusion de fréquence cardiaque.')
     + `<details ${open ? 'open' : ''}><summary>Journal du tapis</summary><p class="note">Si le tapis se connecte mais que la vitesse reste à zéro, copie ce journal et envoie-le-moi.</p><button class="btn small alt" id="copylog">Copier le journal</button><pre>${esc(treadmill.log.slice(-60).join('\n') || 'Rien pour l’instant.')}</pre></details>`;
   const toggle = (d) => async () => { if (d.state !== 'off') return d.disconnect(); try { treadmill.userWeight = S.weight; await d.choose(); } catch (e) { if (e.name !== 'NotFoundError') toast('Connexion impossible : ' + e.message); else if (/adapter|available/i.test(e.message)) toast('Bluetooth introuvable : active-le dans les réglages de l’appareil.'); } };
-  $('#ctm').onclick = toggle(treadmill); $('#chr').onclick = toggle(belt); $('#copylog').onclick = async () => { try { await navigator.clipboard.writeText(treadmill.log.join('\n')); toast('Journal copié.'); } catch { toast('Copie refusée : sélectionne le texte à la main.'); } };
+  $('#ctm').onclick = toggle(treadmill); $('#chr').onclick = toggle(belt); $('#copylog').onclick = async () => { try { const t = treadmill.log.join('\n'); await (natif ? natif.appel('copier', { texte: t }) : navigator.clipboard.writeText(t)); toast('Journal copié.'); } catch { toast('Copie refusée : sélectionne le texte à la main.'); } };
   if (focus) document.getElementById(focus)?.focus();
 }
 
@@ -162,8 +187,10 @@ function settings() {
    ${sw('autoIncline', 'Pente automatique', 'Le tapis s’incline selon le parcours ou la séance')}
    <label class="row"><div>Intensité des côtes<small>À 50 %, une côte de 8 % devient 4 sur le tapis</small></div><input type="range" data-k="difficulty" min="10" max="100" step="10" value="${S.difficulty}"><output>${S.difficulty} %</output></label>
    ${sw('autoSpeed', 'Vitesse automatique en séance', 'Le tapis change seul de vitesse à chaque bloc. Accroche toujours la clé de sécurité.')}</div>
-   <div class="panel"><label class="row"><div>Qualité graphique<small>Passe en légère si l’image saccade</small></div><select data-k="quality"><option value="haute" ${S.quality === 'haute' ? 'selected' : ''}>Haute</option><option value="legere" ${S.quality !== 'haute' ? 'selected' : ''}>Légère</option></select></label>${sw('bots', 'Coureurs virtuels', 'Animent les parcours')}${sw('sound', 'Bips', 'Décompte avant chaque bloc')}</div><div class="acts" style="margin-top:18px"><button class="btn small alt" id="delp">Supprimer ce profil</button></div><p class="credit">Corps et visages : MakeHuman (CC0). Foulée : captures de mocap.cs.cmu.edu (NSF EIA-0196217). Ciels, sols et feuillages : Poly Haven (CC0).</p>`, { side: true });
-  $('#swap').onclick = who;
+   <div class="panel"><label class="row"><div>Qualité graphique<small>Passe en légère si l’image saccade</small></div><select data-k="quality"><option value="haute" ${S.quality === 'haute' ? 'selected' : ''}>Haute</option><option value="legere" ${S.quality !== 'haute' ? 'selected' : ''}>Légère</option></select></label>${sw('bots', 'Coureurs virtuels', 'Animent les parcours')}${sw('sound', 'Bips', 'Décompte avant chaque bloc')}</div>${natif || !ANDROID ? '' : `<div class="dev"><b>Appli Android</b><p class="note">Elle affiche ta séance en bandeaux transparents par-dessus Netflix et les autres applis vidéo.</p><div class="acts"><a class="btn small" href="foulee.apk">1. Télécharger l’appli</a><button class="btn small alt" id="send">2. Y envoyer mes profils</button></div></div>`}<div class="dev"><b>Sauvegarde</b><p class="note">Garde une copie de tous les profils de cet appareil, avec leurs courses et leurs séances.</p><input type="file" id="bfile" hidden><div class="acts"><button class="btn small alt" id="bsave">Enregistrer une copie</button><button class="btn small alt" id="bload">Reprendre une copie</button></div></div><div class="acts" style="margin-top:18px"><button class="btn small alt" id="delp">Supprimer ce profil</button></div><p class="credit">Corps et visages : MakeHuman (CC0). Foulée : captures de mocap.cs.cmu.edu (NSF EIA-0196217). Ciels, sols et feuillages : Poly Haven (CC0).</p>`, { side: true });
+  $('#swap').onclick = who; if ($('#send')) $('#send').onclick = sendProfiles;
+  $('#bsave').onclick = () => download(`foulee-profils-${new Date().toISOString().slice(0, 10)}.json`, Profiles.exportAll(store), 'application/json');
+  $('#bload').onclick = () => $('#bfile').click(); $('#bfile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; e.target.value = ''; receive(f.size > 2e7 ? '' : await f.text()); };
   $('#delp').onclick = () => { if (!confirm(`Supprimer le profil de ${S.name} ? Ses courses, ses séances et sa tenue seront effacées pour de bon.`)) return; store.profiles = store.profiles.filter((p) => p !== db); store.last = null; save(); who(); };
   $$('[data-k]', layer).forEach((el) => {
     el.oninput = () => { if (el.type === 'range') { el.nextElementSibling.textContent = el.value + ' %'; S[el.dataset.k] = +el.value; save(); } };
@@ -174,6 +201,22 @@ function settings() {
       save(); if (k === 'quality') size();
     };
   });
+}
+
+/* ---------- Profils : envoi vers l'appli Android, copie, reprise ---------- */
+async function sendProfiles() {
+  const d = await Profiles.pack(Profiles.exportAll(store)); if (d.length > 3e5) return toast('Il y a trop de données pour un envoi direct : enregistre une copie, puis reprends-la dans l’appli.');
+  const back = encodeURIComponent(location.origin + location.pathname + '?appli=absente'); location.href = `intent://transfert?d=${d}#Intent;scheme=foulee;package=fr.foulee.app;S.browser_fallback_url=${back};end`;
+}
+/** Rien n'est ajouté sans confirmation : n'importe quel site peut ouvrir l'appli avec des données. */
+function receive(text) {
+  let list; try { list = Profiles.importAll(text, BASE); } catch (e) { return toast('Reprise impossible : ' + e.message); }
+  openLayer(`<div class="top"><h2>Ajouter ces profils ?</h2></div><div class="panel">${list.map((p) => `<div class="row"><div>${esc(p.settings.name)}<small>${store.profiles.some((q) => q.id === p.id) ? 'Déjà sur cet appareil : seules les courses et séances manquantes seront ajoutées' : 'Nouveau profil'}</small></div><b>${p.history.length} course${p.history.length > 1 ? 's' : ''}</b></div>`).join('')}</div><p class="note">La vitesse et la pente automatiques seront coupées dans les nouveaux profils. Tu pourras les réactiver dans les paramètres.</p><div class="acts" style="margin-top:18px"><button class="btn" id="rok">Ajouter</button><button class="btn alt" id="rno">Annuler</button></div>`, { soft: false });
+  $('#rno').onclick = () => { layer.innerHTML = ''; }; $('#rok').onclick = () => { const r = Profiles.merge(store, list); save(); who(); toast(`${r.profiles} profil${r.profiles > 1 ? 's' : ''} et ${r.runs} course${r.runs > 1 ? 's' : ''} ajoutés.`); };
+}
+async function fetchTransfer() {
+  if (run) return; const d = await natif.appel('transfert'); if (!d) return; // pendant une course, on attend la fin
+  let t = ''; try { t = await Profiles.unpack(d); } catch { /* données abîmées : receive() le dira */ } receive(t);
 }
 
 /* ---------- Free run ---------- */
@@ -205,7 +248,9 @@ function training() {
   $('#new').onclick = () => editor(); $('#imp').onclick = () => importer(); $('#go').onclick = () => startRun({ route: 'lac', plan: p }); $('#tv').onclick = () => pickApp(p);
   if (mine) { $('#exp').onclick = () => download(`${w.name.replace(/[^\p{L}\d]+/gu, '-').toLowerCase() || 'seance'}.json`, Import.exportJson(w), 'application/json'); $('#edit').onclick = () => editor(w); $('#del').onclick = () => { if (confirm(`Supprimer « ${w.name} » ?`)) { db.custom = db.custom.filter((x) => x !== w); save(); training(); } }; }
 }
-function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+function download(name, text, type) {
+  if (natif) { const b = new TextEncoder().encode(text); let s = ''; for (const x of b) s += String.fromCharCode(x); natif.appel('enregistrer', { nom: name, v: btoa(s) }).then((ok) => { if (ok) toast('Fichier enregistré.'); }, (e) => toast('Enregistrement impossible : ' + e.message)); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 function importer() {
   let got = null;
   openLayer(`<div class="top"><h2>Importer une séance</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div>
@@ -254,23 +299,35 @@ function room() {
 }
 
 /* ---------- Mode vidéo : la séance par-dessus une autre appli ---------- */
-const ANDROID = /Android/.test(navigator.userAgent), bubble = new Bubble();
+const bubble = natif ? new Bandeaux(natif) : new Bubble();
+if (natif) bubble.reglages = () => ({ fond: S.bandOpacity, taille: S.bandSize });
 const firstState = (plan) => bubbleState({ plan, at: stepAt(plan, 0), time: 0, dist: 0, speed: 0, hr: 0 });
-function pickApp(plan) {
+async function pickApp(plan) {
+  if (natif && !await natif.appel('bandeaux.droit')) {
+    openLayer(`<div class="top"><h2>Autorise les bandeaux</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><p class="note">Pour s’afficher par-dessus un film, Foulée a besoin de ton accord. Active « Foulée » dans l’écran qui s’ouvre, puis reviens ici.</p><p class="note">Si c’est grisé : Réglages, Applications, Foulée, menu ⋮, « Autoriser les paramètres restreints ».</p><div class="acts"><button class="btn" id="allow">Autoriser</button></div>`, { id: 'askband' });
+    askedPlan = plan; $('#allow').onclick = () => natif.appel('bandeaux.demander').catch(() => toast('Ouvre Réglages, Applications, Foulée, « Afficher par-dessus ».')); return;
+  }
   document.fonts?.load('600 40px Rubik').catch(() => {}); bubble.close(); bubble.prepare(firstState(plan)); // prête avant le clic
-  openLayer(`<div class="top"><h2>Que veux-tu regarder ?</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><p class="note">Ta séance s’affiche dans une petite fenêtre par-dessus la vidéo.</p><div class="apps">${APPS.map((a) => `<button data-app="${a.id}" style="background:${a.color}">${a.name}</button>`).join('')}</div>${S.autoSpeed || S.autoIncline ? '<p class="note warn">Dans ce mode, la vitesse et la pente automatiques sont coupées : si la tablette met Foulée en veille, le tapis ne doit pas rester bloqué sur un bloc rapide. La fenêtre te dit quand changer, tu règles sur la console.</p>' : ''}`);
+  openLayer(`<div class="top"><h2>Que veux-tu regarder ?</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><p class="note">${natif ? 'Ta séance s’affiche en deux bandeaux, en haut et en bas de la vidéo.' : 'Ta séance s’affiche dans une petite fenêtre par-dessus la vidéo.'}</p><div class="apps">${APPS.map((a) => `<button data-app="${a.id}" style="background:${a.color}">${a.name}</button>`).join('')}</div>${S.autoSpeed || S.autoIncline ? `<p class="note warn">Dans ce mode, la vitesse et la pente automatiques sont coupées : si la tablette met Foulée en veille, le tapis ne doit pas rester bloqué sur un bloc rapide. ${natif ? 'Le bandeau' : 'La fenêtre'} te dit quand changer, tu règles sur la console.</p>` : ''}`);
   $$('[data-app]').forEach((b) => b.onclick = () => { const a = APPS.find((x) => x.id === b.dataset.app); showBubble(); startStream(plan, a); });
 }
-const showBubble = () => bubble.show().catch((e) => { if (run?.stream) paintStream(); toast(Bubble.supported ? 'La fenêtre flottante ne s’est pas ouverte. Appuie sur « Afficher la fenêtre ».' : 'Ce navigateur ne permet pas la fenêtre flottante. Utilise l’écran partagé.'); console.warn(e.message); });
+let askedPlan = null;
+const showBubble = () => bubble.show().catch((e) => { if (run?.stream) paintStream(); toast(natif ? 'Les bandeaux ne se sont pas affichés : ' + e.message : Bubble.supported ? 'La fenêtre flottante ne s’est pas ouverte. Appuie sur « Afficher la fenêtre ».' : 'Ce navigateur ne permet pas la fenêtre flottante. Utilise l’écran partagé.'); console.warn(e.message); });
 function startStream(plan, video) {
   world?.dispose(); world = null; const demo = !treadmill.connected; sim.speed = sim.wanted = 0;
   run = newRun({ route: 'lac', plan, demo }); run.stream = video;
   screen('stream', `<div class="live"><div class="now"><div id="wo"></div><div class="nums"><div><b id="sp">0,0</b><span>km/h</span></div><div><b id="ds">0,00</b><span>km</span></div><div><b id="tm">0:00</b><span>durée</span></div><div><b id="hr">–</b><span>bpm</span></div></div></div>
    <div class="side"><div id="wait"><h2>${demo ? 'Mode démo' : 'Prêt ?'}</h2><p>${demo ? 'Aucun tapis connecté. Règle la vitesse avec + et −.' : 'Accroche la clé de sécurité, puis démarre le tapis sur sa console. Le chrono partira tout seul.'}</p></div>
-   ${demo ? '<div class="sim"><button id="mn" aria-label="Ralentir">−</button><span>Vitesse démo<b id="sv">0,0 km/h</b></span><button id="pl" aria-label="Accélérer">+</button></div>' : ''}<div id="go2"></div><div class="acts"><button class="btn alt" id="pz">Pause</button>${demo ? '' : '<button class="btn red" id="stop">Arrêter le tapis</button>'}</div></div></div>`);
+   ${demo ? '<div class="sim"><button id="mn" aria-label="Ralentir">−</button><span>Vitesse démo<b id="sv">0,0 km/h</b></span><button id="pl" aria-label="Accélérer">+</button></div>' : ''}<div id="go2"></div>${natif ? `<div class="band"><label>Fond des bandeaux<input type="range" id="bo" min="10" max="100" step="5" value="${S.bandOpacity}"></label><label>Hauteur<input type="range" id="bs" min="44" max="110" step="2" value="${S.bandSize}"></label></div>` : ''}<div class="acts"><button class="btn alt" id="pz">Pause</button>${demo ? '' : '<button class="btn red" id="stop">Arrêter le tapis</button>'}</div></div></div>`);
+  if (natif) for (const [id, k] of [['bo', 'bandOpacity'], ['bs', 'bandSize']]) $('#' + id).oninput = (e) => { S[k] = +e.target.value; save(); bubble.regler(); };
   runButtons(); bubble.onchange = () => { if (run?.stream) paintStream(); }; paintStream(); wake(); run.stop = every(200, tick); tick();
 }
 function paintStream() {
+  if (natif) {
+    const box = $('#go2'), a = run.stream, on = bubble.open; if (!box) return;
+    box.innerHTML = `${on ? '' : '<button class="btn" id="bb">Afficher les bandeaux</button>'}${a.pkg ? `<button class="btn ${on ? '' : 'alt'}" id="open">Ouvrir ${a.name}</button>` : ''}<p>${on ? (a.pkg ? 'Les bandeaux sont en place, lance ton film.' : 'Les bandeaux sont en place : ouvre ton appli depuis l’écran d’accueil.') + ' Pour mettre en pause ou terminer, reviens dans Foulée.' : 'Affiche d’abord les bandeaux.'}</p>`;
+    if (!on) $('#bb').onclick = showBubble; if (a.pkg) $('#open').onclick = async () => { if (!await natif.appel('ouvrir', { pkg: a.pkg }).catch(() => false)) toast(`${a.name} n’est pas installé sur cette tablette, ou porte un autre nom. Ouvre-le depuis l’écran d’accueil.`); }; return;
+  }
   const box = $('#go2'); if (!box) return; const a = run.stream, link = appLink(a, ANDROID), on = bubble.open;
   box.innerHTML = `${on ? '' : `<button class="btn" id="bb" ${Bubble.supported ? '' : 'disabled'}>Afficher la fenêtre</button>`}${link ? `<a class="btn ${on ? '' : 'alt'}" id="open" href="${esc(link)}" target="_blank" rel="noopener">Ouvrir ${a.name}</a>` : ''}<p>${on ? (link ? 'La fenêtre est prête. Si le bouton n’ouvre pas la bonne appli, ouvre-la depuis l’écran d’accueil.' : 'La fenêtre est prête : ouvre ton appli depuis l’écran d’accueil.') : 'Affiche d’abord la fenêtre. Sinon, mets Foulée et ta vidéo côte à côte avec l’écran partagé.'}</p>`;
   if (!on) $('#bb').onclick = showBubble;
@@ -278,14 +335,19 @@ function paintStream() {
 
 /* ---------- Course ---------- */
 let audio; const beep = (f, d = .12) => { if (!S.sound) return; try { audio ??= new AudioContext(); const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.16, audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + d); o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + d); } catch { /* pas de son */ } };
-let lock = null; const wake = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* facultatif */ } };
-document.addEventListener('visibilitychange', () => { if (run && !document.hidden) wake();
-  if (run?.stream && !document.hidden && run.lost > 10) { toast(`La tablette a mis Foulée en veille : ${fmtTime(run.lost)} de course non comptées.`); run.lost = 0; }
-});
+let lock = null; const wake = async () => { if (natif) return natif.dire('ecran', { on: true }); try { lock = await navigator.wakeLock?.request('screen'); } catch { /* facultatif */ } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) comeBack(); });
+function comeBack() { if (run) wake();
+  if (run?.stream && run.lost > 10) { toast(`La tablette a mis Foulée en veille : ${fmtTime(run.lost)} de course non comptées.`); run.lost = 0; }
+}
+if (natif) {
+  natif.on('tic', () => { if (run?.stream) tick(); }); natif.on('retour', () => goBack(true)); natif.on('transfert', fetchTransfer);
+  natif.on('reprise', async () => { comeBack(); if ($('#askband') && await natif.appel('bandeaux.droit')) pickApp(askedPlan); });
+}
 
 const newRun = ({ route, plan, demo }) => ({ route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), stepI: -1, beepAt: 99, done: false, moved: false, lost: 0 });
 function startRun({ route, plan = null, pacer = 0 }) {
-  if (TOUCH && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+  if (TOUCH && !natif && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
   screen('run', '<div class="hud wait"><h2>Préparation du parcours…</h2><i class="load"></i></div>');
   setTimeout(async () => {
     const here = $('.hud.wait'); let parc = null;
@@ -342,7 +404,7 @@ function tick() {
       const off = r.speed - step.speed; set('lf', fmtTime(sec)); set('ht', r.speed < .4 || s.time - step.start < 8 ? '' : r.pilot.override ? 'Tu as la main jusqu’au prochain bloc' : off < -.6 ? 'Accélère un peu' : off > .6 ? 'Ralentis un peu' : '');
     } else if (!r.done) { r.done = true; beep(900, .6); $('#wo').innerHTML = '<h3>Séance terminée</h3><p>Ralentis tranquillement, puis arrête le tapis.</p>'; }
   }
-  if (r.stream) bubble.update(bubbleState({ plan: r.plan, at: st, time: s.time, dist: s.dist, speed: r.speed, hr: belt.live, paused: r.paused, moved: r.moved }));
+  if (r.stream) bubble.update(bubbleState({ plan: r.plan, at: st, time: s.time, dist: s.dist, speed: r.speed, hr: belt.live, paused: r.paused, moved: r.moved, lost: !r.demo && !treadmill.connected }));
 }
 function pause() {
   if (!run || run.paused) return; run.paused = true;
@@ -351,7 +413,7 @@ function pause() {
 }
 const resume = () => { run.paused = false; run.lastT = performance.now(); layer.innerHTML = ''; };
 function finish() {
-  const s = run.s; run.stop(); bubble.close(); lock?.release().catch(() => {}); lock = null;
+  const s = run.s; run.stop(); bubble.close(); if (natif) natif.dire('ecran', { on: false }); lock?.release().catch(() => {}); lock = null;
   if (s.dist < 50) { endRun(); toast('Course trop courte, non enregistrée.'); return; }
   if (!s.demo) { db.history.unshift(s.summary()); db.history.length = Math.min(500, db.history.length); save(); }
   const st = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
@@ -359,9 +421,12 @@ function finish() {
   $('#hm').onclick = endRun; if (!s.demo) $('#tcx').onclick = () => download(`foulee-${new Date(s.start).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tcx`, toTcx(s), 'application/xml');
 }
 function endRun() { run?.stop?.(); bubble.close(); run = null; world?.dispose(); world = null; home(); }
+function goBack(leave) {
+  if (run) { if (!run.paused) pause(); else if ($('#rs')) resume(); } else if ($('#pno')) $('#pno').click(); else if (layer.innerHTML) closeLayer(); else if (!['home', 'choose'].includes(document.body.className)) home(); else if (leave) natif.dire('quitter');
+}
 addEventListener('beforeunload', (e) => { if (run?.moved) e.preventDefault(); });
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (run) { if (!run.paused) pause(); else if ($('#rs')) resume(); } else if (layer.innerHTML) closeLayer(); else if (!['home', 'choose'].includes(document.body.className)) home(); return; }
+  if (e.key === 'Escape') return goBack();
   if (!run || run.paused) return;
   if (e.key === 'c' || e.key === 'C') camera(); if (run.demo && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { sim.nudge(e.key === 'ArrowUp' ? .5 : -.5); e.preventDefault(); }
 });
@@ -370,4 +435,4 @@ addEventListener('keydown', (e) => {
 const thumb = new URLSearchParams(location.search).get('thumb');
 if (thumb && ROUTES[thumb]) { screen('thumb', '', true); const qs = new URLSearchParams(location.search); await loadDecor(ROUTES[thumb].parc ? 'parc' : thumb, (qs.get('q') ?? 'haute') === 'haute'); world = new World(thumb, db.look, { gl, bots: false, quality: qs.get('q') ?? 'haute', parc: ROUTES[thumb].parc ? await loadParc() : null }); window.world = world; world.view = +(qs.get('view') ?? 0); world.free = qs.get('cam')?.split(',').map(Number); const at = +(qs.get('at') ?? { plaine: 2300, lac: 640, col: 1500, neige: 900, parc_tour: 60, parc_lac: 420, parc_jardin: 200 }[thumb]); [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
 else if (thumb) { studio.mode = 'thumb'; studio.runner.root.scale.setScalar(1.35); studio.runner.root.position.set(-.62, -.72, 0); studio.angle = -.5; screen('thumb', '', true); studio.scene.background = new T.Color('#6a55b0'); }
-else who();
+else { who(); if (natif) fetchTransfer(); if (new URLSearchParams(location.search).get('appli') === 'absente') toast('L’appli Android n’est pas encore installée : télécharge-la d’abord dans Paramètres.'); }
