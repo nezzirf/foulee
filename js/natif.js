@@ -68,8 +68,8 @@ export function bluetooth(n, choisir) {
 }
 
 /** Textes des bandeaux, à partir du même état que la petite fenêtre du navigateur. */
-export const bandeau = (s) => ({ titre: s.title, reste: s.big, but: s.target == null ? '' : `${fmtNum(s.target)} km/h${s.incline ? `  ·  pente ${s.incline}` : ''}`, petit: s.next.startsWith('Ensuite : ') ? 'Ensuite' : '', suite: s.next.replace(/^Ensuite : /, ''), ton: s.tone, fait: Math.round(s.done * 1000) / 1000,
-  vitesse: fmtNum(s.speed), ecart: s.trend, km: fmtNum(s.dist / 1000, 2), duree: fmtTime(s.time), bpm: s.hr ? String(s.hr) : '' });
+export const bandeau = (s) => ({ titre: s.title, reste: s.big, but: s.target == null ? '' : `${fmtNum(s.target)} km/h${s.incline ? `  ·  pente ${s.incline}` : ''}`, petit: s.soon ? `Dans ${s.soon} s` : s.next.startsWith('Ensuite : ') ? 'Ensuite' : '', suite: s.next.replace(/^Ensuite : /, ''), ton: s.tone, fait: Math.round(s.done * 1000) / 1000,
+  vitesse: fmtNum(s.speed), ecart: s.trend, km: fmtNum(s.dist / 1000, 2), duree: s.time == null ? '' : fmtTime(s.time), bpm: s.hr ? String(s.hr) : '' });
 
 /** Remplace la petite fenêtre du navigateur (voir Bubble dans stream.js). */
 export class Bandeaux {
@@ -82,4 +82,6 @@ export class Bandeaux {
   close() { this.open = false; this.#n.dire('bandeaux.retirer'); }
 }
 
+/** Version de l'appli installée (0 hors de l'appli), et la dernière publiée. */
+export const VERSION = +(/FouleeAppli\/(\d+)/.exec(globalThis.navigator?.userAgent ?? '')?.[1] ?? 0), DERNIERE = 2;
 export const natif = globalThis.FouleeNatif ? relier(globalThis.FouleeNatif) : null;

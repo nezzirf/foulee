@@ -8,15 +8,15 @@ import * as Profiles from './profiles.js';
 import * as Import from './import.js';
 import { WORKOUTS, build, stepAt } from './workouts.js';
 import { every } from './clock.js';
-import { APPS, appLink, Bubble, bubbleState } from './stream.js';
-import { natif, bluetooth, Bandeaux } from './natif.js';
+import { APPS, appLink, Bubble, bubbleState, timeHidden } from './stream.js';
+import { natif, bluetooth, Bandeaux, VERSION, DERNIERE } from './natif.js';
 import { Session, toTcx, fmtTime, fmtPace, fmtNum } from './session.js';
 
 /* ---------- Données locales ---------- */
 const ANDROID = /Android/.test(navigator.userAgent);
 const TOUCH = matchMedia('(pointer:coarse)').matches;
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-const DEFAULTS = { name: 'Coureur', weight: 70, vma: 12, maxSpeed: 14, autoIncline: false, autoSpeed: false, difficulty: 50, quality: TOUCH ? 'legere' : 'haute', bots: true, sound: true, bandOpacity: 55, bandSize: 64 };
+const DEFAULTS = { name: 'Coureur', weight: 70, vma: 12, maxSpeed: 14, autoIncline: false, autoSpeed: false, difficulty: 50, quality: TOUCH ? 'legere' : 'haute', bots: true, sound: true, bandOpacity: 55, bandSize: 64, hideTime: false };
 const BASE = { settings: DEFAULTS, look: DEFAULT_LOOK, routes: ['lac', ...Object.keys(ROUTES).filter((r) => r !== 'lac')] };
 const saved = (() => { try { return localStorage.foulee; } catch { return null; } })();
 const store = Profiles.open(saved, BASE);
@@ -177,6 +177,7 @@ function paintDevices() {
 }
 
 /* ---------- Paramètres ---------- */
+const HIDE_NOTE = 'Touche l’écran pour le voir 5 secondes. Il revient aussi, avec des bips, à la fin de chaque bloc.';
 function settings() {
   const num = (k, t, s, min, max, step = 1, u = '') => `<label class="row"><div>${t}<small>${s}</small></div><input type="number" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${S[k]}">${u}</label>`;
   const sw = (k, t, s) => `<label class="row"><div>${t}<small>${s}</small></div><input class="sw" type="checkbox" role="switch" data-k="${k}" ${S[k] ? 'checked' : ''}></label>`;
@@ -187,7 +188,7 @@ function settings() {
    ${sw('autoIncline', 'Pente automatique', 'Le tapis s’incline selon le parcours ou la séance')}
    <label class="row"><div>Intensité des côtes<small>À 50 %, une côte de 8 % devient 4 sur le tapis</small></div><input type="range" data-k="difficulty" min="10" max="100" step="10" value="${S.difficulty}"><output>${S.difficulty} %</output></label>
    ${sw('autoSpeed', 'Vitesse automatique en séance', 'Le tapis change seul de vitesse à chaque bloc. Accroche toujours la clé de sécurité.')}</div>
-   <div class="panel"><label class="row"><div>Qualité graphique<small>Passe en légère si l’image saccade</small></div><select data-k="quality"><option value="haute" ${S.quality === 'haute' ? 'selected' : ''}>Haute</option><option value="legere" ${S.quality !== 'haute' ? 'selected' : ''}>Légère</option></select></label>${sw('bots', 'Coureurs virtuels', 'Animent les parcours')}${sw('sound', 'Bips', 'Décompte avant chaque bloc')}</div>${natif || !ANDROID ? '' : `<div class="dev"><b>Appli Android</b><p class="note">Elle affiche ta séance en bandeaux transparents par-dessus Netflix et les autres applis vidéo.</p><div class="acts"><a class="btn small" href="foulee.apk">1. Télécharger l’appli</a><button class="btn small alt" id="send">2. Y envoyer mes profils</button></div></div>`}<div class="dev"><b>Sauvegarde</b><p class="note">Garde une copie de tous les profils de cet appareil, avec leurs courses et leurs séances.</p><input type="file" id="bfile" hidden><div class="acts"><button class="btn small alt" id="bsave">Enregistrer une copie</button><button class="btn small alt" id="bload">Reprendre une copie</button></div></div><div class="acts" style="margin-top:18px"><button class="btn small alt" id="delp">Supprimer ce profil</button></div><p class="credit">Corps et visages : MakeHuman (CC0). Foulée : captures de mocap.cs.cmu.edu (NSF EIA-0196217). Ciels, sols et feuillages : Poly Haven (CC0).</p>`, { side: true });
+   <div class="panel"><label class="row"><div>Qualité graphique<small>Passe en légère si l’image saccade</small></div><select data-k="quality"><option value="haute" ${S.quality === 'haute' ? 'selected' : ''}>Haute</option><option value="legere" ${S.quality !== 'haute' ? 'selected' : ''}>Légère</option></select></label>${sw('bots', 'Coureurs virtuels', 'Animent les parcours')}${sw('sound', 'Bips', 'Décompte avant chaque bloc')}${sw('hideTime', 'Cacher le temps en séance', HIDE_NOTE)}</div>${natif && VERSION < DERNIERE ? `<div class="dev"><b>Nouvelle version de l’appli</b><p class="note">Installe-la par-dessus l’ancienne : tes profils et tes courses restent en place.</p><a class="btn small" href="foulee.apk">Télécharger</a></div>` : ''}${natif || !ANDROID ? '' : `<div class="dev"><b>Appli Android</b><p class="note">Elle affiche ta séance en bandeaux transparents par-dessus Netflix et les autres applis vidéo.</p><div class="acts"><a class="btn small" href="foulee.apk">1. Télécharger l’appli</a><button class="btn small alt" id="send">2. Y envoyer mes profils</button></div></div>`}<div class="dev"><b>Sauvegarde</b><p class="note">Garde une copie de tous les profils de cet appareil, avec leurs courses et leurs séances.</p><input type="file" id="bfile" hidden><div class="acts"><button class="btn small alt" id="bsave">Enregistrer une copie</button><button class="btn small alt" id="bload">Reprendre une copie</button></div></div><div class="acts" style="margin-top:18px"><button class="btn small alt" id="delp">Supprimer ce profil</button></div><p class="credit">Corps et visages : MakeHuman (CC0). Foulée : captures de mocap.cs.cmu.edu (NSF EIA-0196217). Ciels, sols et feuillages : Poly Haven (CC0).</p>`, { side: true });
   $('#swap').onclick = who; if ($('#send')) $('#send').onclick = sendProfiles;
   $('#bsave').onclick = () => download(`foulee-profils-${new Date().toISOString().slice(0, 10)}.json`, Profiles.exportAll(store), 'application/json');
   $('#bload').onclick = () => $('#bfile').click(); $('#bfile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; e.target.value = ''; receive(f.size > 2e7 ? '' : await f.text()); };
@@ -308,7 +309,8 @@ async function pickApp(plan) {
     askedPlan = plan; $('#allow').onclick = () => natif.appel('bandeaux.demander').catch(() => toast('Ouvre Réglages, Applications, Foulée, « Afficher par-dessus ».')); return;
   }
   document.fonts?.load('600 40px Rubik').catch(() => {}); bubble.close(); bubble.prepare(firstState(plan)); // prête avant le clic
-  openLayer(`<div class="top"><h2>Que veux-tu regarder ?</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><p class="note">${natif ? 'Ta séance s’affiche en deux bandeaux, en haut et en bas de la vidéo.' : 'Ta séance s’affiche dans une petite fenêtre par-dessus la vidéo.'}</p><div class="apps">${APPS.map((a) => `<button data-app="${a.id}" style="background:${a.color}">${a.name}</button>`).join('')}</div>${S.autoSpeed || S.autoIncline ? `<p class="note warn">Dans ce mode, la vitesse et la pente automatiques sont coupées : si la tablette met Foulée en veille, le tapis ne doit pas rester bloqué sur un bloc rapide. ${natif ? 'Le bandeau' : 'La fenêtre'} te dit quand changer, tu règles sur la console.</p>` : ''}`);
+  openLayer(`<div class="top"><h2>Que veux-tu regarder ?</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><p class="note">${natif ? 'Ta séance s’affiche en deux bandeaux, en haut et en bas de la vidéo.' : 'Ta séance s’affiche dans une petite fenêtre par-dessus la vidéo.'}</p><div class="apps">${APPS.map((a) => `<button data-app="${a.id}" style="background:${a.color}">${a.name}</button>`).join('')}</div>${natif ? `<div class="panel">${[['autoSpeed', 'Vitesse automatique', 'Le tapis change seul de vitesse à chaque bloc. Accroche toujours la clé de sécurité.'], ['autoIncline', 'Pente automatique', 'Le tapis s’incline selon la séance'], ['hideTime', 'Cacher le temps', VERSION < 2 ? 'Il revient, avec des bips, à la fin de chaque bloc. Pour l’afficher en touchant l’écran, installe la nouvelle version de l’appli (Paramètres).' : HIDE_NOTE]].map(([k, t, s]) => `<label class="row"><div>${t}<small>${s}</small></div><input class="sw" type="checkbox" role="switch" data-auto="${k}" ${S[k] ? 'checked' : ''}></label>`).join('')}</div>` : S.autoSpeed || S.autoIncline ? `<p class="note warn">Dans ce mode, la vitesse et la pente automatiques sont coupées : si la tablette met Foulée en veille, le tapis ne doit pas rester bloqué sur un bloc rapide. La fenêtre te dit quand changer, tu règles sur la console.</p>` : ''}`);
+  $$('[data-auto]').forEach((e) => e.onchange = () => { S[e.dataset.auto] = e.checked; save(); });
   $$('[data-app]').forEach((b) => b.onclick = () => { const a = APPS.find((x) => x.id === b.dataset.app); showBubble(); startStream(plan, a); });
 }
 let askedPlan = null;
@@ -325,7 +327,7 @@ function startStream(plan, video) {
 function paintStream() {
   if (natif) {
     const box = $('#go2'), a = run.stream, on = bubble.open; if (!box) return;
-    box.innerHTML = `${on ? '' : '<button class="btn" id="bb">Afficher les bandeaux</button>'}${a.pkg ? `<button class="btn ${on ? '' : 'alt'}" id="open">Ouvrir ${a.name}</button>` : ''}<p>${on ? (a.pkg ? 'Les bandeaux sont en place, lance ton film.' : 'Les bandeaux sont en place : ouvre ton appli depuis l’écran d’accueil.') + ' Pour mettre en pause ou terminer, reviens dans Foulée.' : 'Affiche d’abord les bandeaux.'}</p>`;
+    box.innerHTML = `${on ? '' : '<button class="btn" id="bb">Afficher les bandeaux</button>'}${a.pkg ? `<button class="btn ${on ? '' : 'alt'}" id="open">Ouvrir ${a.name}</button>` : ''}<p>${on ? (a.pkg ? 'Les bandeaux sont en place, lance ton film.' : 'Les bandeaux sont en place : ouvre ton appli depuis l’écran d’accueil.') + ' Pour mettre en pause ou terminer, reviens dans Foulée.' + (run.demo || !(S.autoSpeed || S.autoIncline) ? '' : treadmill.canControl ? ` ${S.autoSpeed && S.autoIncline ? 'La vitesse et la pente changent seules' : S.autoSpeed ? 'La vitesse change seule' : 'La pente change seule'} à chaque bloc.` : ' Le tapis n’accepte pas les consignes de l’appli : règle-le sur sa console.') : 'Affiche d’abord les bandeaux.'}</p>`;
     if (!on) $('#bb').onclick = showBubble; if (a.pkg) $('#open').onclick = async () => { if (!await natif.appel('ouvrir', { pkg: a.pkg }).catch(() => false)) toast(`${a.name} n’est pas installé sur cette tablette, ou porte un autre nom. Ouvre-le depuis l’écran d’accueil.`); }; return;
   }
   const box = $('#go2'); if (!box) return; const a = run.stream, link = appLink(a, ANDROID), on = bubble.open;
@@ -341,11 +343,11 @@ function comeBack() { if (run) wake();
   if (run?.stream && run.lost > 10) { toast(`La tablette a mis Foulée en veille : ${fmtTime(run.lost)} de course non comptées.`); run.lost = 0; }
 }
 if (natif) {
-  natif.on('tic', () => { if (run?.stream) tick(); }); natif.on('retour', () => goBack(true)); natif.on('transfert', fetchTransfer);
+  natif.on('tic', () => { if (run?.stream) tick(); }); natif.on('toucher', () => peek()); natif.on('retour', () => goBack(true)); natif.on('transfert', fetchTransfer);
   natif.on('reprise', async () => { comeBack(); if ($('#askband') && await natif.appel('bandeaux.droit')) pickApp(askedPlan); });
 }
 
-const newRun = ({ route, plan, demo }) => ({ route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), stepI: -1, beepAt: 99, done: false, moved: false, lost: 0 });
+const newRun = ({ route, plan, demo }) => ({ route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), peek: 0, stepI: -1, beepAt: 99, done: false, moved: false, lost: 0 });
 function startRun({ route, plan = null, pacer = 0 }) {
   if (TOUCH && !natif && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
   screen('run', '<div class="hud wait"><h2>Préparation du parcours…</h2><i class="load"></i></div>');
@@ -375,13 +377,16 @@ function hud() {
 function runButtons() {
   $('#pz').onclick = pause; if (run.demo) { $('#pl').onclick = () => sim.nudge(.5); $('#mn').onclick = () => sim.nudge(-.5); } else $('#stop').onclick = () => { treadmill.stop(); toast('Arrêt demandé au tapis. S’il continue, utilise la console ou la clé de sécurité.'); };
 }
+/** Montre le temps caché pendant 5 secondes. */
+const peek = () => { if (!run?.plan || !S.hideTime || run.paused) return; run.peek = performance.now() + 5000; tick(); };
+document.addEventListener('pointerdown', peek);
 const camera = () => { if (world) world.view = (world.view + 1) % 3; };
 const set = (id, v) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
 function tick() {
-  if (!run) return; const now = performance.now(), gap = (now - run.lastT) / 1000, dt = Math.min(5, gap); run.lastT = now;
+  if (!run) return; const now = performance.now(), hidden = () => timeHidden({ on: S.hideTime && r.plan, left: st?.left ?? 0, speed: r.speed, paused: r.paused, now, peek: r.peek }), gap = (now - run.lastT) / 1000, dt = Math.min(5, gap); run.lastT = now;
   if (gap > dt && run.speed > .4 && !run.paused) run.lost += gap - dt;
   const r = run, s = r.s; let st = r.plan ? stepAt(r.plan, s.time) : null;
-  if (r.demo) { if (st && S.autoSpeed && !r.stream && r.moved && sim.wanted > 0 && r.stepI !== st.i) sim.wanted = st.step.speed; sim.tick(r.paused ? 0 : dt); r.speed = sim.speed; } else r.speed = treadmill.liveSpeed;
+  if (r.demo) { if (st && S.autoSpeed && (!r.stream || natif) && r.moved && sim.wanted > 0 && r.stepI !== st.i) sim.wanted = st.step.speed; sim.tick(r.paused ? 0 : dt); r.speed = sim.speed; } else r.speed = treadmill.liveSpeed;
   const road = r.route.at(s.dist).grade, bump = road * S.difficulty / 100;
   const wanted = r.plan ? st?.step.incline ?? 0 : bump, grade = r.demo ? (r.plan ? wanted : road) : treadmill.incline;
   if (!r.paused) {
@@ -389,7 +394,7 @@ function tick() {
     if (moving && !r.moved) r.moved = true; if (r.pacer) { r.pacer.hold = !moving; r.pacer.s += (6 + r.pacer.speed / 3.6 * s.time - r.pacer.s) * .3; } // calé sur le chrono, pas sur l'affichage
     $('#wait')?.toggleAttribute('hidden', moving || r.moved && r.demo && r.speed > 0);
     if (r.moved && !moving) { const w = $('#wait'); w.hidden = false; $('h2', w).textContent = 'Pause automatique'; $('p', w).textContent = !r.demo && !treadmill.connected ? 'Le tapis est déconnecté, reconnexion en cours…' : 'Le chrono reprend dès que tu cours.'; }
-    if (!r.demo && !r.stream && !(r.plan && !st)) r.pilot.tick(now, treadmill, { speed: r.plan && S.autoSpeed ? st?.step.speed : null, incline: S.autoIncline ? wanted : null, block: st?.i ?? null, cap: S.maxSpeed });
+    if (!r.demo && (!r.stream || natif) && !(r.plan && !st)) r.pilot.tick(now, treadmill, { speed: r.plan && S.autoSpeed ? st?.step.speed : null, incline: S.autoIncline ? wanted : null, block: st?.i ?? null, cap: S.maxSpeed });
   } else if (r.pacer) r.pacer.hold = true;
   set('tm', fmtTime(s.time)); set('sp', fmtNum(r.speed)); set('pc', fmtPace(r.speed)); set('ds', fmtNum(s.dist / 1000, 2)); set('hr', belt.live ? String(belt.live) : '–'); set('kc', String(Math.round(s.kcal)));
   set('gr', r.demo || r.plan ? fmtNum(grade, r.plan ? 0 : 1) : fmtNum(road)); set('grl', r.demo || r.plan ? 'pente' : `pente · tapis ${fmtNum(treadmill.incline, 0)}`); set('sv', fmtNum(sim.wanted) + ' km/h');
@@ -400,16 +405,17 @@ function tick() {
     if (st) {
       const { step, i, left } = st, next = r.plan.steps[i + 1], sec = Math.ceil(left);
       if (i !== r.stepI) { if (r.stepI >= 0) beep(1100, .4); r.stepI = i; r.beepAt = 99; $('#wo').innerHTML = `<span class="lf" id="lf"></span><h3>${esc(step.label)}</h3><div class="tg">${fmtNum(step.speed)}<small> km/h</small></div><p>pente ${step.incline}</p>${graph(r.plan, 'bars', i)}<p style="margin-top:9px">${next ? `Ensuite : ${esc(next.label)}, ${fmtNum(next.speed)} km/h` : 'Dernier bloc'}</p><p class="hint" id="ht"></p>`; }
-      if (sec <= 3 && sec < r.beepAt && r.speed > 0.4) { r.beepAt = sec; beep(700); }
+      if (sec <= (S.hideTime ? 5 : 3) && sec < r.beepAt && r.speed > 0.4) { r.beepAt = sec; beep(700); }
       const off = r.speed - step.speed; set('lf', fmtTime(sec)); set('ht', r.speed < .4 || s.time - step.start < 8 ? '' : r.pilot.override ? 'Tu as la main jusqu’au prochain bloc' : off < -.6 ? 'Accélère un peu' : off > .6 ? 'Ralentis un peu' : '');
     } else if (!r.done) { r.done = true; beep(900, .6); $('#wo').innerHTML = '<h3>Séance terminée</h3><p>Ralentis tranquillement, puis arrête le tapis.</p>'; }
   }
-  if (r.stream) bubble.update(bubbleState({ plan: r.plan, at: st, time: s.time, dist: s.dist, speed: r.speed, hr: belt.live, paused: r.paused, moved: r.moved, lost: !r.demo && !treadmill.connected }));
+  document.body.classList.toggle('notime', hidden());
+  if (r.stream) bubble.update(bubbleState({ plan: r.plan, at: st, time: s.time, dist: s.dist, speed: r.speed, hr: belt.live, paused: r.paused, moved: r.moved, lost: !r.demo && !treadmill.connected, auto: !!natif && S.autoSpeed && !r.pilot.override && (r.demo || treadmill.canControl), hide: hidden() }));
 }
 function pause() {
   if (!run || run.paused) return; run.paused = true;
   openLayer(`<div class="top"><h2>Pause</h2></div><p class="note">${run.demo ? 'Le chrono est arrêté.' : 'Le chrono est arrêté, mais <b>le tapis tourne toujours</b> tant que tu ne l’arrêtes pas.'}</p><div class="acts"><button class="btn" id="rs">Reprendre</button><button class="btn alt" id="fin">Terminer la course</button>${run.demo ? '' : '<button class="btn red" id="st2">Arrêter le tapis</button>'}</div>`, { soft: false });
-  $('#rs').onclick = resume; $('#fin').onclick = finish; if (!run.demo) $('#st2').onclick = () => treadmill.stop();
+  document.body.classList.remove('notime'); $('#rs').onclick = resume; $('#fin').onclick = finish; if (!run.demo) $('#st2').onclick = () => treadmill.stop();
 }
 const resume = () => { run.paused = false; run.lastT = performance.now(); layer.innerHTML = ''; };
 function finish() {

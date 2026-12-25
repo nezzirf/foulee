@@ -10,17 +10,20 @@ export const APPS = [
   { id: 'youtube', name: 'YouTube', color: '#a3171c', url: 'https://www.youtube.com/', pkg: 'com.google.android.youtube' },
   { id: 'autre', name: 'Autre appli', color: '#5b6765' },
 ];
+/** Temps caché : il se montre quand on touche l'écran, à l'arrêt, en pause et pour les 5 dernières secondes du bloc. */
+export const timeHidden = ({ on, left, speed, paused, now, peek }) => !!on && left > 5 && speed >= .4 && !paused && now > peek;
 export const appLink = (a, android) => !a.url ? null : android ? `intent://${a.url.slice(8)}#Intent;scheme=https;package=${a.pkg};end` : a.url;
 
 /** Ce que la bulle affiche, à partir de l'état de la course. */
-export function bubbleState({ plan, at, time, dist, speed, hr, paused, moved, lost }) {
+export function bubbleState({ plan, at, time, dist, speed, hr, paused, moved, lost, auto, hide }) {
   const o = { speed, hr, dist, time, tone: '#0f9a76', done: 0, trend: 0 };
   if (!at) return { ...o, title: 'Séance terminée', big: fmtTime(time), target: null, next: 'Ralentis tranquillement', done: 1 };
   const { step, i, left } = at, mx = Math.max(...plan.steps.map((s) => s.speed)), next = plan.steps[i + 1];
   o.tone = step.incline >= 4 ? '#9a6be0' : step.speed / mx > .8 ? '#ff6a3d' : step.speed / mx > .6 ? '#f2b632' : '#1fbf93';
-  o.trend = speed < .4 || time - step.start < 8 ? 0 : speed - step.speed < -.6 ? 1 : speed - step.speed > .6 ? -1 : 0;
-  return { ...o, title: paused ? 'En pause' : lost ? 'Tapis déconnecté' : speed < .4 ? (moved ? 'Pause automatique' : 'Démarre le tapis') : step.label, big: fmtTime(Math.ceil(left)), target: step.speed, incline: step.incline,
-    next: next ? `Ensuite : ${next.label}, ${fmtNum(next.speed)} km/h` : 'Dernier bloc', done: 1 - left / step.dur };
+  o.trend = auto || speed < .4 || time - step.start < 8 ? 0 : speed - step.speed < -.6 ? 1 : speed - step.speed > .6 ? -1 : 0;
+  if (hide) o.time = null;
+  return { ...o, title: paused ? 'En pause' : lost ? 'Tapis déconnecté' : speed < .4 ? (moved ? 'Pause automatique' : 'Démarre le tapis') : step.label, big: hide ? '' : fmtTime(Math.ceil(left)), target: step.speed, incline: step.incline, soon: next && !paused && speed >= .4 && left <= 5 ? Math.ceil(left) : 0,
+    next: next ? `Ensuite : ${next.label}, ${fmtNum(next.speed)} km/h` : 'Dernier bloc', done: hide ? 0 : 1 - left / step.dur };
 }
 
 const W = 640, H = 360;
@@ -38,7 +41,7 @@ export function draw(g, s) {
   g.fillStyle = '#ffffff1c'; g.fillRect(0, 256, W, 104);
   const col = (v, l, x, c = '#fff') => { text(v, x, 308, 44, c, 600, 'center', 196); text(l, x, 343, 25, '#cfdbd8', 400, 'center', 196); };
   col(fmtNum(s.speed), s.trend > 0 ? 'accélère ▲' : s.trend < 0 ? 'ralentis ▼' : 'ta vitesse', 110, s.trend ? '#ffe08a' : '#fff');
-  col(fmtNum(s.dist / 1000, 2), 'km', 320); s.hr ? col(String(s.hr), 'bpm', 530) : col(fmtTime(s.time), 'durée', 530);
+  col(fmtNum(s.dist / 1000, 2), 'km', 320); s.hr ? col(String(s.hr), 'bpm', 530) : s.time != null && col(fmtTime(s.time), 'durée', 530);
 }
 
 /**
