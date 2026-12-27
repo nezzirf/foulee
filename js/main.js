@@ -85,7 +85,7 @@ function frame(now) {
   if (run && world) {
     if (!thumb) pace(ms);
     run.shown += run.speed / 3.6 * dt; run.shown += (run.s.dist - run.shown) * Math.min(1, dt * 1.5); // lisse entre deux mesures
-    world.update(dt, run.shown, run.paused ? 0 : run.speed, now / 1000); gl.render(world.scene, world.camera);
+    world.update(dt, run.from.at + run.shown, run.paused ? 0 : run.speed, now / 1000); gl.render(world.scene, world.camera);
   } else if (canvas.style.visibility !== 'hidden') { studio.update(dt, innerWidth, innerHeight); gl.render(studio.scene, studio.camera); }
 }
 requestAnimationFrame(frame);
@@ -224,16 +224,22 @@ async function fetchTransfer() {
 /* ---------- Free run ---------- */
 const routeCache = {}; const routeOf = (id) => routeCache[id] ??= new Route(id);
 const profilePath = (r, w, h) => { let d = `M0 ${h}`; const top = Math.max(r.max, 14); for (let i = 0; i <= 160; i++) d += `L${(i / 160 * w).toFixed(1)} ${(h - 3 - r.p[Math.min(r.n - 1, Math.round(i / 160 * r.n))][1] / top * (h - 8)).toFixed(1)}`; return d + `L${w} ${h}Z`; };
+/** Plan du parcours ; une fois sur deux points, c'est assez fin. */
+const tracePath = (r, a = 0, b = r.n) => { const st = r.def.resume ? 3 : 8; let d = ''; for (let i = a; i < b; i += st) d += (d ? 'L' : 'M') + r.p[i][0].toFixed(0) + ' ' + r.p[i][2].toFixed(0); return d; };
+const mapBox = (r) => { const X = r.p.map((p) => p[0]), Z = r.p.map((p) => p[2]), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z), k = Math.max(x1 - x0, z1 - z0) / 2 * 1.08; return { k, box: `${(x0 + x1) / 2 - k} ${(z0 + z1) / 2 - k} ${2 * k} ${2 * k}` }; };
+const doneTo = (r, at) => Math.min(r.n, Math.floor(at / r.step) + 1);
 let pacer = 0, place = null;
 function freeRun() {
   place = ROUTES[db.route].place;
   const draw = () => {
-    const list = Object.entries(ROUTES).filter(([, d]) => d.place === place);
-    screen('page-free', `<div class="page">${header('Free run', '<button class="btn" id="go">Démarrer</button>')}<div class="places" role="group" aria-label="Lieu">${PLACES.map(([id, n]) => { const on = Object.values(ROUTES).some((d) => d.place === id); return `<button data-place="${id}" aria-pressed="${place === id}" ${on ? '' : 'disabled'}>${n}${on ? '' : '<small>Bientôt</small>'}</button>`; }).join('')}</div>
-    ${place === 'parc' ? '<div class="lead"><h2>Parc de la Tête d’Or, Lyon</h2><p>Reconstitué à l’échelle réelle : un mètre couru, un mètre dans le parc.</p></div>' : ''}<div class="routes">${list.map(([id, d]) => { const r = routeOf(id); return `<button class="route" data-r="${id}" aria-pressed="${db.route === id}"><img src="img/${id}.jpg" alt=""><div><h3>${d.name}</h3><p>${d.text}</p><div class="meta"><span>${fmtNum(r.length / 1000)} km</span><span>${Math.round(r.climb)} m D+</span></div><svg viewBox="0 0 300 38" preserveAspectRatio="none" aria-hidden="true"><path d="${profilePath(r, 300, 38)}" fill="#0f7a5f"/></svg></div></button>`; }).join('')}</div>
+    const list = Object.entries(ROUTES).filter(([, d]) => d.place === place), long = list.find(([, d]) => d.resume), R = long && routeOf(long[0]), got = long && Profiles.resumeAt(db, long[0], R.length);
+    const mine = !long ? '' : `<div class="panel trip"><svg viewBox="${mapBox(R).box}" aria-hidden="true"><path d="${tracePath(R)}" class="all"/>${got.at ? `<path d="${tracePath(R, 0, doneTo(R, got.at))}" class="did"/>` : ''}<circle cx="${R.at(got.at).x}" cy="${R.at(got.at).z}" r="17"/></svg><div><h3>${got.at ? `Tu en es à ${fmtNum(got.at / 1000)} km` : got.laps ? 'Prêt pour un nouveau tour' : 'Ta boucle commence ici'}</h3><p>${got.at ? `Encore ${fmtNum((R.length - got.at) / 1000)} km pour avoir couru dans toutes les allées. Ta prochaine sortie repart de là.` : `${fmtNum(R.length / 1000)} km au total. Cours-les en autant de sorties que tu veux : ta place est gardée.`}${got.laps ? ` <b>${got.laps} boucle${got.laps > 1 ? 's' : ''} terminée${got.laps > 1 ? 's' : ''}.</b>` : ''}</p><div class="adv"><i style="width:${(got.at / R.length * 100).toFixed(1)}%"></i></div>${got.at ? '<button class="btn alt" id="again">Repartir du début</button>' : ''}</div></div>`;
+    screen('page-free', `<div class="page">${header('Free run', `<button class="btn" id="go">${got?.at ? 'Reprendre' : 'Démarrer'}</button>`)}<div class="places" role="group" aria-label="Lieu">${PLACES.map(([id, n]) => { const on = Object.values(ROUTES).some((d) => d.place === id); return `<button data-place="${id}" aria-pressed="${place === id}" ${on ? '' : 'disabled'}>${n}${on ? '' : '<small>Bientôt</small>'}</button>`; }).join('')}</div>
+    ${place === 'parc' ? '<div class="lead"><h2>Parc de la Tête d’Or, Lyon</h2><p>Reconstitué à l’échelle réelle : un mètre couru, un mètre dans le parc.</p></div>' : ''}<div class="routes">${list.map(([id, d]) => { const r = routeOf(id); return `<button class="route" data-r="${id}" aria-pressed="${db.route === id}"><img src="img/${id}.jpg" alt=""><div><h3>${d.name}</h3><p>${d.text}</p><div class="meta"><span>${fmtNum(r.length / 1000)} km</span><span>${Math.round(r.climb)} m D+</span></div><svg viewBox="0 0 300 38" preserveAspectRatio="none" aria-hidden="true"><path d="${profilePath(r, 300, 38)}" fill="#0f7a5f"/></svg></div></button>`; }).join('')}${mine}</div>
     <div class="panel"><label class="row"><div>Lièvre<small>Un coureur qui tient l’allure devant toi</small></div><select id="pacer"><option value="0">Sans</option>${[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((v) => `<option value="${v}" ${pacer === v ? 'selected' : ''}>${v} km/h (${fmtPace(v)} /km)</option>`).join('')}</select></label></div>${place === 'parc' ? '<p class="credit">Données : © contributeurs OpenStreetMap (ODbL), IGN LiDAR HD, BD ORTHO et RGE ALTI (Licence Ouverte 2.0).</p>' : ''}</div>`);
     $$('[data-place]').forEach((b) => b.onclick = () => { place = b.dataset.place; if (ROUTES[db.route].place !== place) { db.route = Object.keys(ROUTES).find((r) => ROUTES[r].place === place); save(); } draw(); $(`[data-place=${place}]`).focus(); });
     $$('.route').forEach((b) => b.onclick = () => { db.route = b.dataset.r; save(); $$('.route').forEach((x) => x.setAttribute('aria-pressed', x === b)); });
+    if ($('#again')) $('#again').onclick = (e) => { const b = e.currentTarget; if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Effacer ma place ? Oui, repartir de 0'; return; } db.resume[long[0]] = { at: 0, laps: got.laps }; save(); draw(); };
     $('#pacer').onchange = (e) => { pacer = +e.target.value; }; $('#go').onclick = () => startRun({ route: db.route, pacer });
   }; draw();
 }
@@ -348,7 +354,7 @@ if (natif) {
   natif.on('reprise', async () => { comeBack(); if ($('#askband') && await natif.appel('bandeaux.droit')) pickApp(askedPlan); });
 }
 
-const newRun = ({ route, plan, demo }) => ({ route: routeOf(route), plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), peek: 0, stepI: -1, beepAt: 99, done: false, moved: false, lost: 0 });
+const newRun = ({ route, plan, demo }) => ({ route: routeOf(route), from: ROUTES[route].resume ? Profiles.resumeAt(db, route, routeOf(route).length) : { at: 0, laps: 0 }, kept: 0, plan, demo, pilot: new Pilot(), s: new Session({ title: plan?.name ?? ROUTES[route].name, weight: S.weight, demo }), shown: 0, speed: 0, paused: false, lastT: performance.now(), peek: 0, stepI: -1, beepAt: 99, done: false, moved: false, lost: 0 });
 function startRun({ route, plan = null, pacer = 0 }) {
   if (TOUCH && !natif && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
   screen('run', '<div class="hud wait"><h2>Préparation du parcours…</h2><i class="load"></i></div>');
@@ -356,7 +362,7 @@ function startRun({ route, plan = null, pacer = 0 }) {
     const here = $('.hud.wait'); let parc = null;
     if (gl && ROUTES[route].parc) { try { parc = await loadParc(); } catch { toast('Le parc n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis réessaie.'); return freeRun(); } if (!here?.isConnected) return; }
     if (gl) { try { await loadDecor(ROUTES[route].parc ? 'parc' : route, S.quality === 'haute'); } catch { toast('Le décor n’a pas pu être téléchargé. Vérifie le Wi-Fi, puis réessaie.'); return freeRun(); } if (!here?.isConnected) return; }
-    world?.dispose(); world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots, parc, gl }) : null; size(); const hare = pacer ? world?.addBot(6, pacer, { top: '#f2b632', top2: '#1c2626', pattern: 'bande', head: 'casquette', headColor: '#f2b632', shoes: '#1c2626' }, 1.5) : null; if (hare) hare.hold = true; if (world) { try { await world.warm(); } catch {} if (!here?.isConnected) return; flow.t = flow.n = 0; flow.lock = false; last = performance.now(); } canvas.style.visibility = 'visible';
+    world?.dispose(); const from = ROUTES[route].resume ? Profiles.resumeAt(db, route, routeOf(route).length).at : 0; world = gl ? new World(route, db.look, { quality: S.quality, bots: S.bots, parc, gl }) : null; size(); const hare = pacer ? world?.addBot(from + 6, pacer, { top: '#f2b632', top2: '#1c2626', pattern: 'bande', head: 'casquette', headColor: '#f2b632', shoes: '#1c2626' }, 1.5) : null; if (hare) hare.hold = true; if (world) { try { await world.warm(from); } catch {} if (!here?.isConnected) return; flow.t = flow.n = 0; flow.lock = false; last = performance.now(); } canvas.style.visibility = 'visible';
     const demo = !treadmill.connected; sim.speed = sim.wanted = 0;
     run = newRun({ route, plan, demo });
     run.pacer = hare;
@@ -364,10 +370,10 @@ function startRun({ route, plan = null, pacer = 0 }) {
   }, 60);
 }
 function hud() {
-  const r = run.route, m = r.p.filter((_, i) => i % 8 === 0), k = Math.max(...m.map((p) => Math.max(Math.abs(p[0]), Math.abs(p[2])))) * 1.12;
+  const r = run.route, long = r.def.resume, { k, box } = mapBox(r), th = long ? .4 : 1;
   app.innerHTML = `<div class="hud left"><b id="hr">–</b><p>bpm</p><b id="kc">0</b><p>kcal</p></div>
    <div class="hud main"><div><b id="tm">0:00</b><span>durée</span></div><div class="big"><b id="sp">0,0</b><span>km/h</span></div><div><b id="pc">–:––</b><span>min/km</span></div><div><b id="ds">0,00</b><span>km</span></div><div><b id="gr">0</b><span id="grl">pente</span></div></div>
-   <div class="hud map"><svg viewBox="${-k} ${-k} ${2 * k} ${2 * k}" aria-hidden="true"><path d="M${m.map((p) => `${p[0].toFixed(0)} ${p[2].toFixed(0)}`).join('L')}Z" fill="none" stroke="#fff" stroke-width="${k * .05}" stroke-linejoin="round"/>${run.pacer ? `<circle id="mp" r="${k * .065}" fill="#f2b632"/>` : ''}<circle id="me" r="${k * .085}" fill="#ff6a3d" stroke="#fff" stroke-width="${k * .03}"/></svg></div>
+   <div class="hud map"><svg viewBox="${box}" aria-hidden="true"><path d="${tracePath(r)}Z" fill="none" stroke="${long ? '#ffffff8c' : '#fff'}" stroke-width="${k * .05 * th}" stroke-linejoin="round"/>${long ? `<path id="did" fill="none" stroke="#ff6a3d" stroke-width="${k * .034}" stroke-linejoin="round"/>` : ''}${run.pacer ? `<circle id="mp" r="${k * .065}" fill="#f2b632"/>` : ''}<circle id="me" r="${k * (long ? .06 : .085)}" fill="#ff6a3d" stroke="#fff" stroke-width="${k * .03}"/></svg>${long ? '<p id="trip"></p>' : ''}</div>
    ${run.plan ? '<div class="hud wo" id="wo"></div>' : ''}
    <div class="hud prof"><svg viewBox="0 0 1000 66" preserveAspectRatio="none" aria-hidden="true"><path d="${profilePath(r, 1000, 66)}" fill="#ffffff52"/><clipPath id="cp"><rect id="cr" width="0" height="66"/></clipPath><path d="${profilePath(r, 1000, 66)}" fill="#ff6a3d" clip-path="url(#cp)"/></svg></div>
    ${run.demo ? '<div class="hud sim"><button id="mn" aria-label="Ralentir">−</button><span>Mode démo<b id="sv">0,0 km/h</b></span><button id="pl" aria-label="Accélérer">+</button></div>' : ''}
@@ -388,18 +394,24 @@ function tick() {
   if (gap > dt && run.speed > .4 && !run.paused) run.lost += gap - dt;
   const r = run, s = r.s; let st = r.plan ? stepAt(r.plan, s.time) : null;
   if (r.demo) { if (st && S.autoSpeed && (!r.stream || natif) && r.moved && sim.wanted > 0 && r.stepI !== st.i) sim.wanted = st.step.speed; sim.tick(r.paused ? 0 : dt); r.speed = sim.speed; } else r.speed = treadmill.liveSpeed;
-  const road = r.route.at(s.dist).grade, bump = road * S.difficulty / 100;
+  const road = r.route.at(r.from.at + s.dist).grade, bump = road * S.difficulty / 100;
   const wanted = r.plan ? st?.step.incline ?? 0 : bump, grade = r.demo ? (r.plan ? wanted : road) : treadmill.incline;
   if (!r.paused) {
     const moving = s.tick(dt, { speed: r.speed, grade, hr: belt.live });
-    if (moving && !r.moved) r.moved = true; if (r.pacer) { r.pacer.hold = !moving; r.pacer.s += (6 + r.pacer.speed / 3.6 * s.time - r.pacer.s) * .3; } // calé sur le chrono, pas sur l'affichage
+    if (moving && !r.moved) r.moved = true; if (r.pacer) { r.pacer.hold = !moving; r.pacer.s += (r.from.at + 6 + r.pacer.speed / 3.6 * s.time - r.pacer.s) * .3; } // calé sur le chrono, pas sur l'affichage
     $('#wait')?.toggleAttribute('hidden', moving || r.moved && r.demo && r.speed > 0);
     if (r.moved && !moving) { const w = $('#wait'); w.hidden = false; $('h2', w).textContent = 'Pause automatique'; $('p', w).textContent = !r.demo && !treadmill.connected ? 'Le tapis est déconnecté, reconnexion en cours…' : 'Le chrono reprend dès que tu cours.'; }
     if (!r.demo && (!r.stream || natif) && !(r.plan && !st)) r.pilot.tick(now, treadmill, { speed: r.plan && S.autoSpeed ? st?.step.speed : null, incline: S.autoIncline ? wanted : null, block: st?.i ?? null, cap: S.maxSpeed });
   } else if (r.pacer) r.pacer.hold = true;
   set('tm', fmtTime(s.time)); set('sp', fmtNum(r.speed)); set('pc', fmtPace(r.speed)); set('ds', fmtNum(s.dist / 1000, 2)); set('hr', belt.live ? String(belt.live) : '–'); set('kc', String(Math.round(s.kcal)));
   set('gr', r.demo || r.plan ? fmtNum(grade, r.plan ? 0 : 1) : fmtNum(road)); set('grl', r.demo || r.plan ? 'pente' : `pente · tapis ${fmtNum(treadmill.incline, 0)}`); set('sv', fmtNum(sim.wanted) + ' km/h');
-  const a = r.route.at(s.dist); const me = $('#me'); me?.setAttribute('cx', a.x); me?.setAttribute('cy', a.z); $('#cr')?.setAttribute('width', (s.dist % r.route.length) / r.route.length * 1000);
+  const pos = r.from.at + s.dist, a = r.route.at(pos); const me = $('#me'); me?.setAttribute('cx', a.x); me?.setAttribute('cy', a.z); $('#cr')?.setAttribute('width', (pos % r.route.length) / r.route.length * 1000);
+  if (r.route.def.resume) {
+    const at = pos % r.route.length, lap = Math.floor(pos / r.route.length), n = doneTo(r.route, at) / 6 | 0; set('trip', `${fmtNum(at / 1000)} / ${fmtNum(r.route.length / 1000)} km`);
+    if (n !== r.drawn) { r.drawn = n; $('#did')?.setAttribute('d', tracePath(r.route, 0, n * 6 + 1)); }
+    if (lap > (r.lap ?? 0)) { r.lap = lap; beep(900, .6); toast('Bravo, tu as couru dans toutes les allées du parc ! Une nouvelle boucle commence.'); }
+    if (now - r.kept > 5000) { r.kept = now; hold(); }
+  }
   if (r.pacer) { const b = r.route.at(r.pacer.s), m = $('#mp'); m.setAttribute('cx', b.x); m.setAttribute('cy', b.z); }
   if (r.plan) {
     st = stepAt(r.plan, s.time);
@@ -413,18 +425,21 @@ function tick() {
   document.body.classList.toggle('notime', hidden());
   if (r.stream) bubble.update(bubbleState({ plan: r.plan, at: st, time: s.time, dist: s.dist, speed: r.speed, hr: belt.live, paused: r.paused, moved: r.moved, lost: !r.demo && !treadmill.connected, auto: !!natif && S.autoSpeed && !r.pilot.override && (r.demo || treadmill.canControl), hide: hidden() }));
 }
+/** Garde la place atteinte sur un long parcours, même si l'appli se ferme en pleine course. La démo ne compte pas. */
+function hold() { const r = run; if (!r?.route.def.resume || r.demo || r.s.dist < 1) return; Profiles.keepPlace(db, r.route.id, r.from, r.s.dist, r.route.length); save(); }
+addEventListener('pagehide', hold);
 function pause() {
-  if (!run || run.paused) return; run.paused = true;
+  if (!run || run.paused) return; run.paused = true; hold();
   openLayer(`<div class="top"><h2>Pause</h2></div><p class="note">${run.demo ? 'Le chrono est arrêté.' : 'Le chrono est arrêté, mais <b>le tapis tourne toujours</b> tant que tu ne l’arrêtes pas.'}</p><div class="acts"><button class="btn" id="rs">Reprendre</button><button class="btn alt" id="fin">Terminer la course</button>${run.demo ? '' : '<button class="btn red" id="st2">Arrêter le tapis</button>'}</div>`, { soft: false });
   document.body.classList.remove('notime'); $('#rs').onclick = resume; $('#fin').onclick = finish; if (!run.demo) $('#st2').onclick = () => treadmill.stop();
 }
 const resume = () => { run.paused = false; run.lastT = performance.now(); layer.innerHTML = ''; };
 function finish() {
-  const s = run.s; run.stop(); bubble.close(); if (natif) natif.dire('ecran', { on: false }); lock?.release().catch(() => {}); lock = null;
+  const s = run.s, r = run; hold(); run.stop(); bubble.close(); if (natif) natif.dire('ecran', { on: false }); lock?.release().catch(() => {}); lock = null;
   if (s.dist < 50) { endRun(); toast('Course trop courte, non enregistrée.'); return; }
   if (!s.demo) { db.history.unshift(s.summary()); db.history.length = Math.min(500, db.history.length); save(); }
   const st = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
-  openLayer(`<div class="top"><h2>${esc(s.title)}</h2></div>${s.demo ? '<p class="note">Course en mode démo : elle ne compte pas dans ton total.</p>' : ''}<div class="stats">${st(fmtNum(s.dist / 1000, 2), 'km')}${st(fmtTime(s.time), 'durée')}${st(fmtPace(s.avgSpeed), 'min/km en moyenne')}${st(Math.round(s.climb) + ' m', 'dénivelé positif')}${st(Math.round(s.kcal), 'kcal estimées')}${st(s.avgHr || '–', 'bpm en moyenne')}</div>${s.splits.length ? `<div class="panel">${s.splits.map((t, i) => `<div class="row"><div>Kilomètre ${i + 1}</div><b>${fmtTime(t)}</b></div>`).join('')}</div>` : ''}<div class="acts" style="margin-top:20px"><button class="btn" id="hm">Retour à l’accueil</button>${s.demo ? '' : '<button class="btn alt" id="tcx">Exporter pour Garmin ou Strava</button>'}</div>`, { soft: false });
+  openLayer(`<div class="top"><h2>${esc(s.title)}</h2></div>${s.demo ? `<p class="note">Course en mode démo : elle ne compte pas dans ton total${r.route.def.resume ? ', et ta place dans le parc ne bouge pas' : ''}.</p>` : r.route.def.resume ? `<p class="note">Ta place est gardée : la prochaine fois, tu repars de <b>${fmtNum(db.resume[r.route.id]?.at / 1000 || 0)} km</b> sur ${fmtNum(r.route.length / 1000)}.</p>` : ''}<div class="stats">${st(fmtNum(s.dist / 1000, 2), 'km')}${st(fmtTime(s.time), 'durée')}${st(fmtPace(s.avgSpeed), 'min/km en moyenne')}${st(Math.round(s.climb) + ' m', 'dénivelé positif')}${st(Math.round(s.kcal), 'kcal estimées')}${st(s.avgHr || '–', 'bpm en moyenne')}</div>${s.splits.length ? `<div class="panel">${s.splits.map((t, i) => `<div class="row"><div>Kilomètre ${i + 1}</div><b>${fmtTime(t)}</b></div>`).join('')}</div>` : ''}<div class="acts" style="margin-top:20px"><button class="btn" id="hm">Retour à l’accueil</button>${s.demo ? '' : '<button class="btn alt" id="tcx">Exporter pour Garmin ou Strava</button>'}</div>`, { soft: false });
   $('#hm').onclick = endRun; if (!s.demo) $('#tcx').onclick = () => download(`foulee-${new Date(s.start).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tcx`, toTcx(s), 'application/xml');
 }
 function endRun() { run?.stop?.(); bubble.close(); run = null; world?.dispose(); world = null; home(); }
@@ -440,6 +455,6 @@ addEventListener('keydown', (e) => {
 
 /* ---------- Démarrage (et vignettes : ?thumb=lac|col|neige|vestiaire) ---------- */
 const thumb = new URLSearchParams(location.search).get('thumb');
-if (thumb && ROUTES[thumb]) { screen('thumb', '', true); const qs = new URLSearchParams(location.search); await loadDecor(ROUTES[thumb].parc ? 'parc' : thumb, (qs.get('q') ?? 'haute') === 'haute'); world = new World(thumb, db.look, { gl, bots: false, quality: qs.get('q') ?? 'haute', parc: ROUTES[thumb].parc ? await loadParc() : null }); window.world = world; world.view = +(qs.get('view') ?? 0); world.free = qs.get('cam')?.split(',').map(Number); const at = +(qs.get('at') ?? { plaine: 2300, lac: 640, col: 1500, neige: 900, parc_tour: 60, parc_lac: 420, parc_jardin: 200 }[thumb]); [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, s: { dist: at } }; }
+if (thumb && ROUTES[thumb]) { screen('thumb', '', true); const qs = new URLSearchParams(location.search); await loadDecor(ROUTES[thumb].parc ? 'parc' : thumb, (qs.get('q') ?? 'haute') === 'haute'); world = new World(thumb, db.look, { gl, bots: false, quality: qs.get('q') ?? 'haute', parc: ROUTES[thumb].parc ? await loadParc() : null }); window.world = world; world.view = +(qs.get('view') ?? 0); world.free = qs.get('cam')?.split(',').map(Number); const at = +(qs.get('at') ?? { plaine: 2300, lac: 640, col: 1500, neige: 900, parc_tout: 60 }[thumb]); [['#e0452f', -1.9], ['#2f6fd6', 1.6], ['#f2b632', -1.4], ['#7a4bc2', 1.9]].forEach(([top, lane], i) => world.addBot(at + 7 + i * 6, 10, { top, pattern: 'uni', hairStyle: ['court', 'long', 'chignon', 'afro'][i] }, lane)); size(); for (let i = 0; i < 40; i++) [world.runner, ...world.bots.map((b) => b.r)].forEach((r) => r.animate(.05, 10)); run = { shown: at, speed: 10, from: { at: 0 }, s: { dist: at } }; }
 else if (thumb) { studio.mode = 'thumb'; studio.runner.root.scale.setScalar(1.35); studio.runner.root.position.set(-.62, -.72, 0); studio.angle = -.5; screen('thumb', '', true); studio.scene.background = new T.Color('#6a55b0'); }
 else { who(); if (natif) fetchTransfer(); if (new URLSearchParams(location.search).get('appli') === 'absente') toast('L’appli Android n’est pas encore installée : télécharge-la d’abord dans Paramètres.'); }

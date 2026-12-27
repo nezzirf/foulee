@@ -107,3 +107,7 @@ body.stream{background:#101a18}.live{min-height:100%;display:grid;grid-template-
 .found{display:grid;gap:10px;margin-top:14px;max-height:52dvh;overflow:auto}.found button{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px;padding:0 20px;border-radius:var(--r);background:#fff;text-align:left}.found span{color:var(--soft);font-size:15px}
 .notime #lf,.notime #tm{visibility:hidden}
 .live .band{display:grid;gap:14px}.live .band label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:center;gap:14px;color:#cfdbd8}.live .band input{width:100%;min-height:44px}
+/* Longue boucle : plan des allées, place atteinte */
+.trip{display:flex;gap:22px;align-items:center;padding:18px 20px;margin:0}.trip svg{width:240px;height:240px;flex:none}.trip path{fill:none;stroke-linejoin:round;stroke-linecap:round}.trip .all{stroke:#b9c6c2;stroke-width:9}.trip .did{stroke:var(--hot);stroke-width:13}.trip circle{fill:var(--hot);stroke:#fff;stroke-width:9}.trip h3{font-size:21px;font-weight:600}.trip p{color:var(--soft);margin:6px 0 14px}.trip .adv{height:8px;border-radius:8px;background:var(--line);overflow:hidden;margin-bottom:14px}.trip .adv i{display:block;height:100%;border-radius:8px;background:var(--hot)}
+.map p{text-align:center;margin-top:6px}
+@media(max-width:560px){.trip{flex-direction:column;align-items:stretch}.trip svg{align-self:center}}
