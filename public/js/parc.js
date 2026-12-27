@@ -1,5 +1,6 @@
 // Parc de la Tête d'Or à l'échelle 1:1, d'après OpenStreetMap (tracés) et le LiDAR de l'IGN (relief, arbres, toits).
 import * as T from '../vendor/three.module.js';
+import { NET } from './parc-routes.js';
 import { forest, meadow, sol, waterMat, weather, photo } from './nature.js';
 
 const rng = (s) => () => { s |= 0; s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -62,12 +63,17 @@ export function buildParc(world, D, { quality = 'haute', dens = 1 } = {}) {
   /* ---------- Relief ---------- */
   const g = new Float32Array(nx * nz); for (let i = 0, v = 0; i < g.length; i++) { v += D.g[i]; g[i] = v / 100; }
   const raw = (x, z) => { const u = clamp((x - X0) / 4, 0, nx - 1.001), v = clamp((z - Z0) / 4, 0, nz - 1.001), i = u | 0, j = v | 0, f = u - i, k = v - j, o = j * nx + i; return mix(mix(g[o], g[o + 1], f), mix(g[o + nx], g[o + nx + 1], f), k); };
-  // Distance au parcours, par cases de 16 m
-  const CELL = 16, near = new Map(); R.p.forEach((p, i) => { const a = Math.floor(p[0] / CELL), b = Math.floor(p[2] / CELL); for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) { const key = (a + j) * 4096 + b + k; (near.get(key) ?? near.set(key, []).get(key)).push(i); } });
-  const road = (x, z) => { let d = 1e9, y = 0, n = 0; for (const i of near.get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL)) ?? []) { const p = R.p[i], v = (p[0] - x) ** 2 + (p[2] - z) ** 2; if (v < d) { d = v; y = p[1]; n = i; } } return [Math.sqrt(d), y, n]; };
+  // Toutes les allées du parc : points tous les 2 m, rangés par cases de 16 m
+  const net = NET.map((f) => { let x = 0, z = 0, y = 0; const q = []; for (let i = 2; i < f.length; i += 3) q.push([(x += f[i]) / 10, (y += f[i + 2]) / 100, (z += f[i + 1]) / 10]); const l = [q[0]]; for (let i = 1; i < q.length; i++) { const a = q[i - 1], b = q[i], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 2)); for (let j = 1; j <= n; j++) l.push(a.map((v, k) => mix(v, b[k], j / n))); } return { w: f[0] / 20, k: f[1], l }; }), N = net.flatMap((e) => e.l.map((p) => [...p, e.w]));
+  const CELL = 16, near = new Map(); N.forEach((p, i) => { const a = Math.floor(p[0] / CELL), b = Math.floor(p[2] / CELL); for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) { const key = (a + j) * 4096 + b + k; (near.get(key) ?? near.set(key, []).get(key)).push(i); } });
+  const cell = (x, z) => near.get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL)) ?? [];
+  // Distance à l'allée la plus proche, comptée comme si toutes faisaient 7,2 m de large (3,6 = le bord)
+  const road = (x, z) => { let d = 1e9, y = 0, n = 0; for (const i of cell(x, z)) { const p = N[i], v = Math.hypot(p[0] - x, p[2] - z) - p[3]; if (v < d) { d = v; y = p[1]; n = i; } } return [d + 3.6, y, n]; };
+  // Pousse un point hors de toutes les allées ; null s'il n'y a pas la place
+  const clear = (x, z, need) => { for (let t = 0; t < 4; t++) { const [d, , n] = road(x, z); if (d >= need - .02) return [x, z]; const p = N[n], l = Math.hypot(x - p[0], z - p[2]); if (l < .3) return null; const k = (need - 3.6 + p[3]) / l; x = p[0] + (x - p[0]) * k; z = p[2] + (z - p[2]) * k; } return road(x, z)[0] >= need - .5 ? [x, z] : null; };
   const waters = D.waters.map((w) => ({ y: w.y / 100, o: w.o.map((r) => ring(r)), i: w.i.map((r) => ring(r)) })); const tiny = (w) => w.o.reduce((s, o) => s + Math.abs(area(open(o))), 0) < 1500;
   const wet = new Int8Array(nx * nz).fill(-1); waters.forEach((w, k) => !tiny(w) && w.o.forEach((o) => { const b = box(o); for (let j = Math.max(0, Math.floor((b[1] - Z0) / 4)); j <= Math.min(nz - 1, (b[3] - Z0) / 4); j++) for (let i = Math.max(0, Math.floor((b[0] - X0) / 4)); i <= Math.min(nx - 1, (b[2] - X0) / 4); i++) { const x = X0 + i * 4, z = Z0 + j * 4; if (inRing(o, x, z) && !w.i.some((r) => inRing(r, x, z))) wet[j * nx + i] = k; } }));
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const o = j * nx + i, [d, y] = road(X0 + i * 4, Z0 + j * 4); if (wet[o] >= 0) g[o] = waters[wet[o]].y - 1.3; else if (d < 14) g[o] = mix(y - .16, g[o], clamp((d - 8.5) / 5.5, 0, 1)); }
+  let n1 = 0; for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const o = j * nx + i, x = X0 + i * 4, z = Z0 + j * 4; if (wet[o] >= 0) { g[o] = waters[wet[o]].y - 1.3; continue; } const m = hi ? 4.9 : 9.2; let low = 1e9, s = 0, t = 0; for (const k of cell(x, z)) { const p = N[k], d = Math.hypot(p[0] - x, p[2] - z) - p[3]; if (d < m) low = Math.min(low, p[1]); if (d < m + 5.5) { const w = clamp((m + 5.5 - d) / 5.5, 0, 1); s += w * w * p[1]; t += w * w; if (w > n1) n1 = w; } } if (t) g[o] = Math.min(mix(g[o], s / t - .16, n1), low - .1); n1 = 0; } // sous toutes les allées proches
   const height = world.height = raw;
 
   /* ---------- Sol peint : pelouses, bois, allées, rues ---------- */
@@ -106,11 +112,14 @@ export function buildParc(world, D, { quality = 'haute', dens = 1 } = {}) {
     const q = open(o), hs = q.map((p) => height(...p)).sort((a, b) => a - b), sh = new T.Shape(q.map((p) => new T.Vector2(p[0], -p[1]))); for (const i of w.i) if (inRing(o, ...i[0])) sh.holes.push(new T.Path(open(i).map((p) => new T.Vector2(p[0], -p[1])))); add(new T.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, hs[hs.length >> 1] + .1, 0), wm, { cast: false });
   }
 
-  /* ---------- Allée du parcours : bande nette, bords en terre ---------- */
-  const asphalt = tex(256, 512, (x, w, h) => { x.fillStyle = '#827f79'; x.fillRect(0, 0, w, h); x.fillStyle = '#a0977f'; x.fillRect(0, 0, 7, h); x.fillRect(w - 7, 0, 7, h); });
-  asphalt.wrapS = T.ClampToEdgeWrapping; const rp = [], ru = [], ri = [], HW = 3.6;
-  for (let i = 0; i <= R.n; i++) { const a = R.at(i * R.step); [[-HW - .5, -.14, 0], [-HW, .015, .01], [HW, .015, .99], [HW + .5, -.14, 1]].forEach(([o, h, u]) => { rp.push(a.x + a.tz * o, a.y + h, a.z - a.tx * o); ru.push(u, i * R.step / 8); }); if (i < R.n) for (let j = 0; j < 3; j++) { const o = i * 4 + j; ri.push(o, o + 4, o + 1, o + 1, o + 4, o + 5); } }
-  const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.Float32BufferAttribute(rp, 3)); rg.setAttribute('uv', new T.Float32BufferAttribute(ru, 2)); rg.setIndex(ri); rg.computeVertexNormals(); add(rg, sol({ map: asphalt, side: T.DoubleSide }, hi, { a: 'route', force: .8, bord: [.29, .25, .175], bordAt: .97 }), { cast: false });
+  /* ---------- Allées : chacune à sa largeur, par carrés de 260 m ---------- */
+  // D'abord tous les bords, puis tous les revêtements par-dessus : aux carrefours, aucune bordure ne coupe l'allée.
+  { const lay = (m) => { m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 3; return m; };
+    const skin = [sol({ color: '#b5a182', side: T.DoubleSide }, hi, { a: 'gravier' }), sol({ color: '#827f79', side: T.DoubleSide }, hi, { a: 'route', force: .8 }), std({ map: tex(128, 256, (x, w, h) => { for (let i = 0; i < 16; i++) { x.fillStyle = ['#84694f', '#765d47', '#8d7459', '#7d634b'][(i * 7 + 2) % 4]; x.fillRect(0, i * h / 16, w, h / 16 - 1.5); x.fillStyle = 'rgba(25,16,8,.7)'; x.fillRect(0, (i + 1) * h / 16 - 1.5, w, 1.5); } }), side: T.DoubleSide }), lay(sol({ color: '#9a8c6c', side: T.DoubleSide }, hi, { a: 'gravier' }))], bags = new Map();
+    for (const top of [0, 1]) net.forEach((e, n) => { const { l } = e, k = top ? e.k : 3, w = top ? e.w - .22 : e.w, up1 = top ? .022 + k * .008 + n % 7 * .001 : n % 7 * .001, m = l[l.length >> 1], key = k + '|' + Math.floor(m[0] / 260) + '|' + Math.floor(m[2] / 260), q = bags.get(key) ?? bags.set(key, { k, p: [], u: [], i: [] }).get(key); let s = 0;
+      l.forEach((p, i) => { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, tx = (b[0] - a[0]) / L, tz = (b[2] - a[2]) / L, o = q.p.length / 3; if (i) s += Math.hypot(p[0] - a[0], p[2] - a[2]); for (const [c, h, v] of [[-w - (top ? .03 : .45), top ? -.03 : -.42, 0], [-w, up1, .012], [w, up1, .988], [w + (top ? .03 : .45), top ? -.03 : -.42, 1]]) { q.p.push(p[0] + tz * c, p[1] + h, p[2] - tx * c); q.u.push(v, s / 4); } if (i < l.length - 1) for (let j = 0; j < 3; j++) q.i.push(o + j, o + j + 4, o + j + 1, o + j + 1, o + j + 4, o + j + 5); });
+      for (const p of [l[0], l.at(-1)]) { const o = q.p.length / 3, r = w + (top ? .02 : .06); q.p.push(p[0], p[1] + up1 - .003, p[2]); q.u.push(.5, 0); for (let i = 0; i <= 24; i++) { const a = i / 24 * 6.28319; q.p.push(p[0] + Math.cos(a) * r, p[1] + up1 - .003, p[2] + Math.sin(a) * r); q.u.push(.5 + Math.cos(a) * .4, Math.sin(a) * r / 4); if (i) q.i.push(o, o + i + 1, o + i); } } }); // carrefours arrondis
+    for (const q of bags.values()) { const e = new T.BufferGeometry(); e.setAttribute('position', new T.Float32BufferAttribute(q.p, 3)); e.setAttribute('uv', new T.Float32BufferAttribute(q.u, 2)); e.setIndex(q.i); e.computeVertexNormals(); add(e, skin[q.k], { cast: false }); } }
 
   /* ---------- Bâtiments : murs sur le contour réel, toits mesurés par le LiDAR ---------- */
   const FS = hi ? 512 : 256, fac = {}, mats = {}; const mat = (n) => mats[n] ??= n === 'tuile' ? sol({ color: new T.Color(.2769, .0949, .0403), side: T.DoubleSide }, hi, { a: 'tuiles', axe: 'toit' }) : n === 'lisse' ? sol({ vertexColors: true, side: T.DoubleSide }, hi, { a: 'beton', axe: 'toit' }) : std({ map: tex(FS, Math.round(FS * FACADES[n][1] / FACADES[n][0]), (x, w, h) => { x.save(); x.scale(FS / 192, FS / 192); FACADES[n][2](x, 192, h * 192 / FS); x.restore(); const im = /serre|bois|voliere/.test(n) ? null : photo(n === 'ville' || n === 'tribune' || n === 'pierre' ? 'beton' : 'crepi', hi).image; if (im?.close) { x.save(); x.globalCompositeOperation = 'multiply'; x.globalAlpha = .7; x.filter = `brightness(${n === 'ville' || n === 'tribune' || n === 'pierre' ? 1.72 : 1.8}) saturate(.4)`; x.drawImage(im, 0, 0, w, h); x.restore(); } weather(x, w, h, n.length, n === 'serre' ? .5 : 1); }), vertexColors: true, side: T.DoubleSide, ...(n === 'serre' ? { roughness: .06, metalness: .15, transparent: true, opacity: .62, envMapIntensity: 1.6, color: '#dff0ea' } : {}) }), acc = (n, p) => fac[`${n}|${Math.floor(p[0] / 260)}|${Math.floor(p[1] / 260)}`] ??= new Mesh3(); // par zones de 260 m
@@ -133,7 +142,7 @@ export function buildParc(world, D, { quality = 'haute', dens = 1 } = {}) {
   });
   for (const n in fac) add(fac[n].geo(), mat(n.split('|')[0]));
 
-  world.parcCtx = { D, add, std, vcol, height, green, wood, dry, road, rand, group, up, time, hi, waters, mat };
+  world.parcCtx = { D, add, std, vcol, height, green, wood, dry, road, clear, N, rand, group, up, time, hi, waters, mat };
   landmarks(world.parcCtx); trees(world, world.parcCtx); furniture(world, world.parcCtx); horizon(world, world.parcCtx);
   return { update(dt, p, t) { time.value = t; for (const f of up) f(dt, p, t); } };
 }
@@ -180,13 +189,13 @@ function landmarks({ D, add, std, vcol, height, rand, up, hi }) {
 }
 
 /* ---------- Arbres : un par arbre réel (position, hauteur, largeur et teinte mesurées) ---------- */
-function trees(world, { D, vcol, height, road, up, hi, green, wood, dry, rand }) {
+function trees(world, { D, vcol, height, road, clear, up, hi, green, wood, dry, rand }) {
   const N = D.T.length / 9, list = [], tint = [[.345, .435, .190], [.232, .305, .150], [.262, .330, .185], [.375, .445, .210]];
   const mean = [0, 0, 0]; for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) mean[c] += D.T[i * 9 + 5 + c] / N;
   const M = new T.Matrix4(), Q = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), V = new T.Vector3(), Z = new T.Vector3(), C = new T.Color();
-  for (let i = 0; i < N; i++) { const o = i * 9; let x = D.T[o] / 10, z = D.T[o + 1] / 10; const h = D.T[o + 2] / 10, k = D.T[o + 4], [d, , n] = road(x, z), low = h * [.25, 0, 0, 0][k] < 4.4; let r = D.T[o + 3] / 10; const need = 4.3 + (low ? Math.min(r, 2.6) : 0); if (low) r = Math.min(r, Math.max(1, (Math.max(d, need) - 3.8) / (k ? 1.36 : 1.2))); // branches basses : jamais au-dessus de l'allée
+  for (let i = 0; i < N; i++) { const o = i * 9; let x = D.T[o] / 10, z = D.T[o + 1] / 10; const h = D.T[o + 2] / 10, k = D.T[o + 4], [d] = road(x, z), low = h * [.25, 0, 0, 0][k] < 4.4; let r = D.T[o + 3] / 10; const need = 4.3 + (low ? Math.min(r, 2.6) : 0); if (low) r = Math.min(r, Math.max(1, (Math.max(d, need) - 3.8) / (k ? 1.36 : 1.2))); // branches basses : jamais au-dessus de l'allée
     // on dégage juste l'allée
-    if (d < need) { const p = world.route.p[n]; if (d < 1.5) continue; x = p[0] + (x - p[0]) / d * need; z = p[2] + (z - p[2]) / d * need; }
+    if (d < need) { const q = clear(x, z, need) ?? clear(x, z, 4.2); if (!q) continue; [x, z] = q; }
     const b = tint[k], f = [0, 1, 2].map((c) => clamp((D.T[o + 5 + c] / mean[c]) ** .6, .76, 1.26)); C.setRGB(b[0] * f[0], b[1] * f[1], b[2] * f[2], T.SRGBColorSpace); list.push({ x, z, y: height(x, z) - .12, h, r: r * 1.12, k, c: C.toArray() }); }
 
   // Herbe et pâquerettes autour du coureur, jamais sur une allée
@@ -199,7 +208,7 @@ function trees(world, { D, vcol, height, road, up, hi, green, wood, dry, rand })
     for (let i = 0, g = 0; i < n && g < n * 12; g++) { const cx = mix(b[0], b[2], rand()), cz = mix(b[1], b[3], rand()), kind = Math.floor(rand() * 5); if (!inRing(r, cx, cz)) continue; for (let j = 0; j < 7 && i < n; j++) { const x = cx + (j % 4 - 1.5) * .95, z = cz + (j > 3 ? .95 : 0); if (!inRing(r, x, z) || !green(x, z) || road(x, z)[0] < 5) continue; const s = mix(.8, 1.3, rand()), w = s * .56, t = s * mix(.75, .95, rand()); { const y = height(x, z); M.compose(V.set(x, y - .02, z), Q.setFromAxisAngle(Y, rand() * 6), Z.set(w, t, w)); beds[kind].push(...M.elements); leafy.set(['#4c6230', '#58703a', '#435a2f'][i % 3]); list.push({ x, z, y: y - .03, h: t, r: w, k: 3, c: leafy.toArray() }); } i++; } }
   }
   roses.forEach((c, i) => duo(world.scene, up, heads(c), heads(c, false), rm, beds[i], hi ? 34 : 18, hi ? 200 : 110));
-  const F = forest(world.scene, world.gl, list, { hi, sun: world.sunDir }); world.kits.push(F); up.push((dt, p, t) => F.update(p, t));
+  world.wood = list; const F = forest(world.scene, world.gl, list, { hi, sun: world.sunDir }); world.kits.push(F); up.push((dt, p, t) => F.update(p, t));
 }
 
 /** Statue drapée sur son socle : robe plissée, buste, tête coiffée, bras replié. */
@@ -228,12 +237,12 @@ function duo(scene, up, fine, coarse, mat, mats, near, far = 1e9, cast = false) 
 }
 
 /* ---------- Mobilier réel : lampadaires, bancs, corbeilles, statues, haies, grille ---------- */
-function furniture(world, { D, add, std, vcol, height, road, up, hi }) {
-  const R = world.route, Cy = (a, b, h, y, n = 6) => new T.CylinderGeometry(a, b, h, n).translate(0, y, 0), B = (w, h, d, x, y, z) => new T.BoxGeometry(w, h, d).translate(x, y, z), gn = '#24463a', tube = (a, b, h, y, n) => new T.CylinderGeometry(a, b, h, n, 1, true).translate(0, y, 0);
+function furniture(world, { D, add, std, vcol, height, road, clear, N, up, hi }) {
+  const Cy = (a, b, h, y, n = 6) => new T.CylinderGeometry(a, b, h, n).translate(0, y, 0), B = (w, h, d, x, y, z) => new T.BoxGeometry(w, h, d).translate(x, y, z), gn = '#24463a', tube = (a, b, h, y, n) => new T.CylinderGeometry(a, b, h, n, 1, true).translate(0, y, 0);
   const plain = { lamp: parts([[tube(.05, .09, 3.9, 1.95, 4), gn], [tube(.18, .11, .40, 4.13, 5), '#e9e4cf'], [tube(.02, .21, .24, 4.44, 5), gn]]), bench: parts([[B(1.9, .05, .42, 0, .45, 0), '#3b5a41'], [B(1.9, .33, .04, 0, .72, -.245), '#3b5a41'], [B(1.7, .42, .3, 0, .2, 0), '#2a3230']]), bin: parts([[Cy(.235, .22, .80, .42, 7), '#38503d']]), statue: statue(false) };
   const kinds = { lamp: [parts([[Cy(.042, .075, 3.5, 2.1, 12), gn], [Cy(.10, .15, .55, .30, 10), gn], [Cy(.17, .19, .10, .05, 10), gn], [Cy(.085, .085, .05, .60, 12), gn], [Cy(.075, .06, .06, 1.25, 12), gn], [Cy(.10, .05, .12, 3.86, 10), gn], [Cy(.175, .105, .40, 4.13, 6), '#e9e4cf'], ...[0, 1, 2, 3, 4, 5].map((i) => [new T.CylinderGeometry(.009, .009, .42, 4).rotateX(-.17).translate(0, 4.13, .142).rotateY(i * 1.0472 + .5236), gn]), [Cy(.19, .21, .035, 4.34, 6), gn], [Cy(.06, .20, .13, 4.42, 6), gn], [Cy(.012, .035, .14, 4.55, 8), gn]]), .4], bench: [parts([...[-.17, -.06, .05, .16].map((z) => [B(1.9, .035, .085, 0, .45, z), '#3b5a41']), ...[.60, .72, .84].map((y, i) => [B(1.9, .085, .03, 0, y, -.225 - i * .022), '#3b5a41']), ...[-.78, 0, .78].flatMap((x) => [[B(.05, .43, .05, x, .215, .17), '#23292a'], [B(.05, .43, .05, x, .215, -.17), '#23292a'], [B(.05, .05, .44, x, .415, 0), '#23292a'], [B(.05, .48, .035, x, .67, -.265), '#23292a']]), ...[-.93, .93].flatMap((x) => [[B(.045, .04, .42, x, .64, 0), '#23292a'], [B(.045, .22, .04, x, .54, .18), '#23292a']])]), .6], bin: [parts([...Array.from({ length: 14 }, (_, i) => [new T.BoxGeometry(.07, .72, .02).translate(0, .43, .22).rotateY(i * .4488), '#3f5a45']), [Cy(.19, .19, .68, .42, 12), '#1f2623'], [Cy(.245, .245, .04, .80, 16), '#2d3a30'], [Cy(.235, .235, .03, .10, 16), '#2d3a30']]), .3], statue: [statue(), .9] };
   const M = new T.Matrix4(), Q = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), V = new T.Vector3(), O = new T.Vector3(1, 1, 1);
-  for (const n in kinds) { const mats = []; for (const [a, b, dir] of D.furn[n]) { let x = a / 10, z = b / 10; const [d, , i] = road(x, z); let ry = dir >= 0 ? -dir * Math.PI / 180 + Math.PI : 0; if (d < 60) { const p = R.p[i]; if (dir < 0) ry = Math.atan2(p[0] - x, p[2] - z); if (d < 4.2) { const l = Math.max(d, .1); x = p[0] + (x - p[0]) / l * 4.4; z = p[2] + (z - p[2]) / l * 4.4; } } M.compose(V.set(x, height(x, z) - .03, z), Q.setFromAxisAngle(Y, ry), O); mats.push(...M.elements); } duo(world.scene, up, kinds[n][0], plain[n], n === 'statue' ? sol({ vertexColors: true }, hi, { a: 'crepi', axe: 'roche', force: .8 }) : std({ vertexColors: true, flatShading: n !== 'lamp' }), mats, hi ? 60 : 34, 1e9, true); }
+  for (const n in kinds) { const mats = []; for (const [a, b, dir] of D.furn[n]) { let x = a / 10, z = b / 10; const [d, , i] = road(x, z); let ry = dir >= 0 ? -dir * Math.PI / 180 + Math.PI : 0; if (d < 60) { const p = N[i]; if (dir < 0) ry = Math.atan2(p[0] - x, p[2] - z); if (d < 4.2) { const q = clear(x, z, 4.4); if (!q) continue; [x, z] = q; } } M.compose(V.set(x, height(x, z) - .03, z), Q.setFromAxisAngle(Y, ry), O); mats.push(...M.elements); } duo(world.scene, up, kinds[n][0], plain[n], n === 'statue' ? sol({ vertexColors: true }, hi, { a: 'crepi', axe: 'roche', force: .8 }) : std({ vertexColors: true, flatShading: n !== 'lamp' }), mats, hi ? 60 : 34, 1e9, true); }
   const hedge = new Mesh3(), hc = lin('#4b7a38'), hd = lin('#5f9145'), z2 = [0, 0]; for (const f of D.hedges) { const r = ring(f); for (let i = 1; i < r.length; i++) { const a = r[i - 1], b = r[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < .2 || road(...a)[0] < 4.6) continue; const nx = -(b[1] - a[1]) / l * .45, nz = (b[0] - a[0]) / l * .45, y1 = height(...a), y2 = height(...b), P = (p, s, y) => [p[0] + nx * s, y, p[1] + nz * s]; hedge.quad(P(a, 1, y1 - .2), P(b, 1, y2 - .2), P(b, 1, y2 + 1.2), P(a, 1, y1 + 1.2), z2, z2, z2, z2, hc); hedge.quad(P(b, -1, y2 - .2), P(a, -1, y1 - .2), P(a, -1, y1 + 1.2), P(b, -1, y2 + 1.2), z2, z2, z2, z2, hc); hedge.quad(P(a, 1, y1 + 1.2), P(b, 1, y2 + 1.2), P(b, -1, y2 + 1.2), P(a, -1, y1 + 1.2), z2, z2, z2, z2, hd); } }
   if (hedge.p.length) add(hedge.geo(), sol({ vertexColors: true, side: T.DoubleSide }, hi, { a: 'haie', axe: 'haie' }));
   // Grille d'enceinte

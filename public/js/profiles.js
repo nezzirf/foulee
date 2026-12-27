@@ -5,9 +5,14 @@ export const uid = () => 'p' + Date.now().toString(36) + Math.random().toString(
 export function fill(p, { settings, look, routes }) {
   p.id ??= uid(); p.color ??= COLORS[0];
   p.settings = { ...settings, ...p.settings }; p.look = { ...look, ...p.look };
-  p.history ??= []; p.custom ??= []; if (!routes.includes(p.route)) p.route = routes[0];
+  p.history ??= []; p.custom ??= []; if (!routes.includes(p.route)) p.route = /^parc_/.test(p.route) ? routes.find((r) => /^parc_/.test(r)) ?? routes[0] : routes[0]; // les anciens parcours du parc n'en font plus qu'un
+  if (!p.resume || typeof p.resume !== 'object') p.resume = {};
   return p;
 }
+/** Où reprendre un long parcours : { at: mètres depuis le départ, laps: boucles finies }. */
+export const resumeAt = (p, route, length) => { const r = p.resume?.[route] ?? {}; return { at: Number.isFinite(r.at) && r.at > 0 && r.at < length ? r.at : 0, laps: Number.isInteger(r.laps) && r.laps > 0 ? r.laps : 0 }; };
+/** Retient la place atteinte : départ de la sortie + distance courue. Une boucle finie recommence à zéro. */
+export function keepPlace(p, route, start, dist, length) { const s = start.at + Math.max(0, dist); p.resume[route] = { at: Math.round(s % length * 10) / 10, laps: start.laps + Math.floor(s / length) }; }
 /** Lit la sauvegarde. L'ancien format (une seule personne) devient le premier profil. */
 export function open(raw, defaults) {
   let d; try { d = JSON.parse(raw ?? 'null'); } catch { d = null; }
@@ -37,7 +42,8 @@ function clean(p, base) {
   const pas = (a) => (Array.isArray(a) ? [nb(a[0], 0, 7200, 60), nb(a[1], 0, 25, 5), nb(a[2], 0, 15, 0)] : null);
   const custom = (Array.isArray(p.custom) ? p.custom : []).slice(0, 200).filter((w) => w && /^[\w-]{1,40}$/.test(w.id) && Array.isArray(w.steps) && w.steps.length && w.steps.every(Array.isArray)).map((w) => ({ id: w.id, name: txt(w.name, 40, 'Séance'), text: txt(w.text, 80), kmh: true, steps: w.steps.slice(0, 500).map((a) => [Math.max(1, pas(a)[0]), pas(a)[1], pas(a)[2], txt(a[3], 40)]),
     ...(Array.isArray(w.blocks) && w.blocks.every((b) => b && Array.isArray(b.a)) ? { blocks: w.blocks.slice(0, 100).map((b) => ({ n: Math.round(nb(b.n, 1, 30, 1)), a: pas(b.a), b: pas(b.b) })) } : {}) }));
-  return fill({ id: p.id, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : COLORS[0], settings, look, history, custom, route: txt(p.route, 30) }, base);
+  const resume = Object.fromEntries(Object.entries(p.resume && typeof p.resume === 'object' ? p.resume : {}).slice(0, 20).filter(([k, v]) => /^\w{1,30}$/.test(k) && v && typeof v === 'object').map(([k, v]) => [k, { at: nb(v.at, 0, 1e6, 0), laps: Math.round(nb(v.laps, 0, 1e5, 0)) }]));
+  return fill({ id: p.id, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : COLORS[0], settings, look, history, custom, resume, route: txt(p.route, 30) }, base);
 }
 export const exportAll = (store) => JSON.stringify({ app: 'foulee-profils', version: 1, profiles: store.profiles });
 export function importAll(text, base) {

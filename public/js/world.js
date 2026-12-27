@@ -17,9 +17,7 @@ const CIELS = {
 };
 
 export const ROUTES = {
-  parc_tour: { ...PARK, name: 'Grand tour du parc', text: 'Le tour complet : lac, roseraie, zoo, jardin botanique et grandes serres.', points: 'tour' },
-  parc_lac: { ...PARK, name: 'Tour du lac', text: 'Autour du lac et de l’île du Souvenir, par le vélodrome.', points: 'lac' },
-  parc_jardin: { ...PARK, name: 'Boucle des serres', text: 'Petite boucle entre les daims, les serres et les girafes.', points: 'jardin' },
+  parc_tout: { ...PARK, name: 'Tout le parc', text: 'Une seule grande boucle par toutes les allées. Tu reprends là où tu t’es arrêté.', points: 'grand', resume: true, km: 1000 },
   plaine: { place: 'campagne', name: 'Les 10 bornes', text: 'Tout plat, pile 10 km entre les champs.', radius: 1180, length: 10000, size: 4700, flat: 34, mount: .3, density: 2.6, wobble: [[2, .06, .6], [3, .12, 2], [7, .13, .4]], hills: [], maxGrade: 0, seed: 63,
     ciel: 'beau', sunDir: [.45, .7, -.4], grass: ['#a88f4c', '#8f8347'], rock: '#8b857a', top: '#d9d2c0', leaves: ['#5b7434', '#6e853f', '#4e6b33'], pine: ['#3b5631', '#466138'], pines: .12 },
   lac: { place: 'lac', name: 'Lac de montagne', text: 'Plat et roulant, au bord de l’eau.', radius: 370, wobble: [[2, .13, 1.1], [3, .07, 2.4], [5, .02, 0]], hills: [[2, 1, 0], [5, .3, 1]], maxGrade: 1.5, seed: 7, lake: true,
@@ -50,12 +48,15 @@ export class Route {
     this.climb = this.p.reduce((s, p, i) => s + Math.max(0, this.p[(i + 1) % n][1] - p[1]), 0);
   }
   /** Tracé réel : x, z en décimètres et altitude en centimètres, à pas constant. */
-  #real(a) {
-    const q = []; for (let i = 0; i < a.length; i += 3) q.push([a[i] / 10, a[i + 2] / 100, a[i + 1] / 10]); const N = q.length, c = (p, r, s, t) => .0625 * (9 * (r + s) - p - t); this.p = [];
+  #real({ p: a, w }) {
+    const q = []; let x = 0, z = 0, y = 0; for (let i = 0; i < a.length; i += 3) q.push([(x += a[i]) / 10, (y += a[i + 2]) / 100, (z += a[i + 1]) / 10]); const N = q.length, c = (p, r, s, t) => .0625 * (9 * (r + s) - p - t); this.p = [];
     for (let i = 0; i < N; i++) { const z = q[(i - 1 + N) % N], b = q[i], e = q[(i + 1) % N], f = q[(i + 2) % N]; this.p.push(b, [0, 1, 2].map((k) => c(z[k], b[k], e[k], f[k]))); }
     const n = this.n = this.p.length; this.length = this.p.reduce((s, p, i) => { const e = this.p[(i + 1) % n]; return s + Math.hypot(e[0] - p[0], e[2] - p[2]); }, 0); this.step = this.length / n;
     this.max = Math.max(...this.p.map((p) => p[1])); this.climb = this.p.reduce((s, p, i) => s + Math.max(0, this.p[(i + 1) % n][1] - p[1]), 0);
+    this.w = []; for (let i = 0; i < w.length; i += 2) for (let j = 0; j < w[i] * 2; j++) this.w.push(w[i + 1] / 10);
   }
+  /** Place pour courir de front : 1 sur une grande allée, moins sur un sentier. */
+  room(s) { if (!this.w) return 1; const n = this.n, i = Math.floor((((s % this.length) + this.length) % this.length) / this.step), a = Math.min(this.w[(i + 4) % n], this.w[i % n], this.w[(i - 4 + n) % n]); return Math.min(1, Math.max(.6, (a / 2 - .4) / 2.6)); }
   at(s) {
     const u = ((s % this.length) + this.length) % this.length / this.step, i = Math.floor(u) % this.n, f = u - Math.floor(u), P = this.p, n = this.n;
     const a = P[i], b = P[(i + 1) % n], c = P[(i + 2) % n], z = P[(i - 1 + n) % n];
@@ -159,13 +160,13 @@ export class World {
 
     // Arche de départ et panneaux tous les 500 m
     const post = new T.MeshStandardMaterial({ color: '#17302b', roughness: .6 }), sign = (s, text, big) => {
-      const a = R.at(s), gr = new T.Group(); gr.position.set(a.x, a.y, a.z); gr.rotation.y = a.heading + Math.PI;
+      const a = R.at(s), gr = new T.Group(), px = R.w ? R.w[Math.floor(s / R.step) % R.n] / 2 + .9 : 4.1; gr.position.set(a.x, a.y, a.z); gr.rotation.y = a.heading + Math.PI;
       const add = (geo, mat, x, y, z = 0) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; gr.add(m); };
       const tex = new T.MeshStandardMaterial({ map: labelTex(big ? 1024 : 256, 128, (c, w, h) => { c.fillStyle = big ? '#f2572b' : '#17302b'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = `800 ${big ? 88 : 72}px Rubik, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, w / 2, h / 2 + 6); }), roughness: .7 });
       if (big) { add(new T.BoxGeometry(.4, 5.4, .4), post, -4, 2.4); add(new T.BoxGeometry(.4, 5.4, .4), post, 4, 2.4); add(new T.BoxGeometry(8.4, 1.05, .5), [post, post, post, post, tex, tex], 0, 4.7); }
-      else { add(new T.BoxGeometry(.1, 2.2, .1), post, 4.1, .6); add(new T.BoxGeometry(1.5, .75, .08), [post, post, post, post, tex, tex], 4.1, 1.9); } S.add(gr);
+      else { add(new T.BoxGeometry(.1, 2.2, .1), post, px, .6); add(new T.BoxGeometry(1.5, .75, .08), [post, post, post, post, tex, tex], px, 1.9); } S.add(gr);
     };
-    sign(2, 'DÉPART  •  ARRIVÉE', true); for (let s = 500; s < R.length - 120; s += 500) sign(s, (s / 1000).toLocaleString('fr-FR') + ' km');
+    sign(2, 'DÉPART  •  ARRIVÉE', true); for (let s = d.km ?? 500; s < R.length - 120; s += d.km ?? 500) sign(s, (s / 1000).toLocaleString('fr-FR') + ' km');
 
     this.runner = new Runner(look, false, !hi); S.add(this.runner.root);
     const tops = ['#e0452f', '#2f6fd6', '#f2b632', '#f4f4f0', '#7a4bc2', '#1c2626', '#0f7a5f', '#e76f9a', '#8a9493'], skins = ['#f4d0b2', '#e0ac86', '#c98d63', '#a56c46', '#7a4a30', '#4f3022'], hairs = ['#4a2d1c', '#a8713a', '#1d1512', '#6b3f22', '#d9b36c', '#a9adad', '#b5482a'];
@@ -173,7 +174,7 @@ export class World {
     if (bots) { this.crowd = new Crowd(dens === 1 ? 26 : 16); this.people = Array.from({ length: this.crowd.n }, (_, i) => { const r = new Runner(outfit(i), true); r.root.scale.setScalar(.93 + (i * 7 % 10) / 80); S.add(r.root); return r; }); }
   }
   addBot(s, speed, look, lane = 1.3) { const r = new Runner(look, true), b = { r, s, speed, lane }; this.scene.add(r.root); this.bots.push(b); return b; }
-  place(r, s, lane) { const a = this.route.at(s); r.root.position.set(a.x - a.tz * lane, a.y + .005, a.z + a.tx * lane); r.root.rotation.y = a.heading; return a; }
+  place(r, s, lane) { const a = this.route.at(s); lane *= this.route.room(s); r.root.position.set(a.x - a.tz * lane, a.y + .005, a.z + a.tx * lane); r.root.rotation.y = a.heading; return a; }
 
   /** s : distance parcourue (m), speed : km/h */
   update(dt, s, speed, t) {
@@ -184,7 +185,8 @@ export class World {
     const a = this.place(this.runner, s, 0); this.runner.animate(dt, speed, a.grade); const p = this.runner.root.position, f = this.route.at(s + (this.view === 2 ? 14 : 7));
     const fwd = new T.Vector3(a.tx, 0, a.tz), side = new T.Vector3(-a.tz, 0, a.tx), want = p.clone(), look = new T.Vector3();
     this.runner.root.visible = this.view !== 2;
-    if (this.view === 0) { want.addScaledVector(fwd, -4.3).addScaledVector(side, 1.05); want.y = Math.max(p.y, this.route.at(s - 4.3).y) + 2.15; look.set(f.x, mix(p.y, f.y, .6) + 1.15, f.z); }
+    if (this.view === 0) { want.addScaledVector(fwd, -4.3).addScaledVector(side, 1.05); const e = this.route.at(s - 4.3); if (this.route.w) { want.x = mix(want.x, e.x - e.tz * .6, .6); want.z = mix(want.z, e.z + e.tx * .6, .6); const l = Math.hypot(want.x - p.x, want.z - p.z) || 1; if (l < 3.4) { want.x = p.x + (want.x - p.x) / l * 3.4; want.z = p.z + (want.z - p.z) / l * 3.4; } } want.y = Math.max(p.y, e.y) + 2.15; look.set(f.x, mix(p.y, f.y, .6) + 1.15, f.z);
+      if (this.route.w) { const ax = f.x - p.x, az = f.z - p.z, bx = p.x - want.x, bz = p.z - want.z, k = Math.max(0, (ax * bx + az * bz) / (Math.hypot(ax, az) * Math.hypot(bx, bz) || 1)) ** 2; look.x = mix(p.x, f.x, k); look.z = mix(p.z, f.z, k); } } // dans un virage serré, on regarde le coureur
     else if (this.view === 1) { want.addScaledVector(fwd, 3.2).addScaledVector(side, 2.3); want.y += 1.35; look.copy(p); look.y += 1; }
     else { want.y += 1.66; look.set(f.x, f.y + 1.45, f.z); }
     if (!this.#cam || this.#cam.v !== this.view || dt > 1) this.#cam = { v: this.view, off: want.clone().sub(p), look: look.clone().sub(p) };

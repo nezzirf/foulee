@@ -9,6 +9,11 @@ Rien ici ne sert à lancer Foulée. Ces scripts reconstruisent `public/data/*.gz
 | `decor` | `data/arbres.gz`, `img/decor/` | Poly Haven (CC0) |
 | `vignettes` | `img/*.jpg` | l'appli elle-même |
 
+## Parc de la Tête d'Or
+1. `fetch.mjs`, `far.mjs`, `trees.mjs` puis `build.mjs <public>` : carte, relief, arbres et bâtiments dans `parc.gz`.
+2. `grand.mjs` : garde les vraies allées, puis cherche la boucle unique la plus courte qui passe partout.
+3. `trace.mjs <public>` : lisse les tracés, règle les altitudes et écrit `parc-routes.js`.
+
 ## Personnages
 1. `skins.py` et `hairtex.py` : peaux, visages, cheveux et tissu.
 2. `gait.py`, `clips.py` : captures de vraies personnes transformées en cycles de foulée, pied posé sans glisser.
@@ -24,4 +29,4 @@ Chaque script indique ses arguments dans ses premières lignes.
 
 ## Vignettes
 `node vignettes.mjs <public> <sortie> "nom|parcours|distance|côté,recul,hauteur|vers"` puis `reduit.py`. Vues utilisées :
-lac 250 m, col 1500, neige 900, plaine 5200, parc_tour 2500, parc_lac 2360, parc_jardin 146.
+lac 250 m, col 1500, neige 900, plaine 5200, parc_tout 22400.
