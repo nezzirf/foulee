@@ -28,8 +28,8 @@ def to_bm(v, f, uv, W):
         d = dict(zip(q.tolist(),t))
         for l,i in zip(fc.loops,a): l[ul].uv = d[i]
     bm.normal_update(); return bm
-def from_bm(bm):
-    bm.verts.index_update(); bm.normal_update(); dl = bm.verts.layers.deform.active; ul = bm.loops.layers.uv.active; v = np.array([x.co[:] for x in bm.verts]); N = np.array([x.normal[:] for x in bm.verts]); W = np.zeros((len(v),len(NAMES)))
+def from_bm(bm, nw=None):
+    bm.verts.index_update(); bm.normal_update(); dl = bm.verts.layers.deform.active; ul = bm.loops.layers.uv.active; v = np.array([x.co[:] for x in bm.verts]); N = np.array([x.normal[:] for x in bm.verts]); W = np.zeros((len(v),nw or len(NAMES)))
     for i,x in enumerate(bm.verts):
         for k,w in x[dl].items(): W[i,k] = w
     W /= np.maximum(W.sum(1,keepdims=True),1e-9); f = [[x.index for x in q.verts] for q in bm.faces]; uv = [[tuple(l[ul].uv) for l in q.loops] for q in bm.faces]; return v,f,uv,W,N

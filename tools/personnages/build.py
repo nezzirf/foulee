@@ -2,8 +2,11 @@
 args : données paquets captures simulations sortie corps(m|f)"""
 import bpy, bmesh, sys, os, time, pickle, numpy as np; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); A = sys.argv[sys.argv.index('--')+1:]
 import people, pose, clips, garment as g, shoe, acc, dress; from rig import *; from mh import Fit; from mathutils.bvhtree import BVHTree; from mathutils.kdtree import KDTree
-root, packs, cmu, sim, out, kind = A[:6]; AS = packs+'/makehuman_system_assets/x/'; t0 = time.time(); NC = 10; NT = NAMES+['tail2']; NBONE = len(NT)
-H = pose.repose(people.man(root) if kind=='m' else people.woman(root)); B = clips.Body(H); J = np.vstack([B.J, B.J[IX['tail']]]); body = B.rest(); o = H.o; W0 = np.hstack([B.W,np.zeros((len(body),1))]); X = lambda n: NT.index(n); j = lambda n: J[X(n)]
+root, packs, cmu, sim, out, kind = A[:6]; AS = packs+'/makehuman_system_assets/x/'; t0 = time.time(); NC = 10; NT = NAMES+['tail2']+['eye'+e for e in 'LR']+[f'd{i}{j}{e}' for e in 'LR' for i in range(1,6) for j in (1,2,3)]; NBONE = len(NT); NB0 = len(NAMES)+1  # au-delà : yeux et doigts, réservés au coureur détaillé
+H = pose.repose(people.man(root) if kind=='m' else people.woman(root)); B = clips.Body(H); os_ = lambda n: f'finger{n[1]}-{n[2]}.{n[3]}' if n[0]=='d' else 'eye.'+n[3]; J = np.vstack([B.J, B.J[IX['tail']]]+[H.bones[os_(n)][0]+[0,SOLE,0] for n in NT[NB0:]]); body = B.rest(); o = H.o; W0 = np.hstack([B.W,np.zeros((len(body),NBONE-len(NAMES)))])
+for n in NT[NB0+2:]:  # chaque phalange suit son os
+    a = np.array(H.w[os_(n)]); w = np.zeros(len(body)); w[a[:,0].astype(int)] = a[:,1]; W0[:,NT.index(n)] = w; W0[:,NT.index('hand'+n[3])] -= w
+W0 = np.clip(W0,0,None); W0 /= np.maximum(W0.sum(1,keepdims=True),1e-9); X = lambda n: NT.index(n); j = lambda n: J[X(n)]
 ss = acc.ss; nz = acc.nz; P = {}  # parties : dict v f(triangles) uv(par coin) W N z(par face) m(morphs)
 def tri(v, f, uv, z=None):
     """quadrilatères -> triangles (diagonale la plus courte)"""
@@ -18,13 +21,13 @@ def normals(v, F):
 def put(name, v, f, uv, W, z=None, N=None, M=None, extra=None):
     F,U,Z_ = tri(v,f,uv,z); P[name] = dict(v=v,f=F,uv=U,W=W,z=Z_,N=normals(v,F) if N is None else N,M=M,src=None,**(extra or {}))
 # ---------- peau : coupes nettes aux chaussettes et au collant ----------
-f = o.f[o.g=='body']; ft = o.ft[o.g=='body']; bm = g.to_bm(body,f,[[o.t[b] for b in q] for q in ft],B.W); hy = j('thighL')[1]; ky = j('shinL')[1]; an = j('footL')[1]
+f = o.f[o.g=='body']; ft = o.ft[o.g=='body']; bm = g.to_bm(body,f,[[o.t[b] for b in q] for q in ft],W0); hy = j('thighL')[1]; ky = j('shinL')[1]; an = j('footL')[1]
 YS = an+.105*B.Lg/.9; YT = an+.030; YI = hy-.155*B.Lg/.9  # haut de chaussette, bas de collant, bas du cuissard
 for y in (YS,YS-.014,YT,YI): bmesh.ops.bisect_plane(bm, geom=bm.verts[:]+bm.edges[:]+bm.faces[:], plane_co=(0,y,0), plane_no=(0,1,0), dist=1e-5)
 # les coupes à hauteur de cuisse touchent aussi les mains : sans effet visible
-bv,bf,bu,bW,bN = g.from_bm(bm); nb = len(bv); bW = np.hstack([bW,np.zeros((nb,1))]); cy = np.array([bv[q][:,1].mean() for q in bf]); wl = bW[:,[X(n+e) for e in 'LR' for n in ('thigh','shin','foot','toe')]].sum(1)+bW[:,0]; leg = np.array([wl[q].mean() > .5 for q in bf]); wa = bW[:,[X(n+e) for e in 'LR' for n in ('arm1','arm2','fore1','fore2','hand')]].sum(1); arm = np.array([wa[q].mean() > .5 for q in bf])
+bv,bf,bu,bW,bN = g.from_bm(bm,NBONE); nb = len(bv); cy = np.array([bv[q][:,1].mean() for q in bf]); wl = bW[:,[X(n+e) for e in 'LR' for n in ('thigh','shin','foot','toe')]].sum(1)+bW[:,0]; leg = np.array([wl[q].mean() > .5 for q in bf]); wa = bW[:,[X(n+e) for e in 'LR' for n in ('arm1','arm2','fore1','fore2','hand')]+list(range(NB0+2,NBONE))].sum(1); arm = np.array([wa[q].mean() > .5 for q in bf])
 def hidden(items):
-    hid = np.zeros(nb,bool); ha = bW[:,[X(n+e) for e in 'LR' for n in ('fore1','fore2','hand')]].sum(1) > .3
+    hid = np.zeros(nb,bool); ha = bW[:,[X(n+e) for e in 'LR' for n in ('fore1','fore2','hand')]+list(range(NB0+2,NBONE))].sum(1) > .3
     for it in items:
         z = np.load(f'{sim}/{kind}_{it}.npz',allow_pickle=True); gf = [list(map(int,q)) for q in z['f']]; gv = z['v']+z['D'][1].mean(0); bd = dress.border(gf,len(gv)); gw = z['W'][:,[X(n+e) for e in 'LR' for n in ('arm1','arm2')]].sum(1); k = KDTree(len(gv)); [k.insert(p,i) for i,p in enumerate(gv)]; k.balance(); lim = {}
         for e,s in (('L',1),('R',-1)): a = j('fore1'+e)-j('arm1'+e); L2 = a@a; q = (gv-j('arm1'+e))@a/L2; h = (bd==0)&(gw>.6)&(gv[:,0]*s>0); lim[s] = (j('arm1'+e),a/L2,(q[h].min()-.030/np.sqrt(L2)) if h.any() else -9)
@@ -36,7 +39,36 @@ def hidden(items):
 hs = hidden(['tee_course35a','short_course35a']); hj = hidden(['tee_course35a']); jz = np.load(f'{sim}/{kind}_jupe_course35a.npz',allow_pickle=True); hj |= leg & (cy > jz['v'][:,1].min()+.07)
 def skin(name, sel): 
     ix = np.nonzero(sel)[0]; use = np.unique([a for i in ix for a in bf[i]]); mp = {a:i for i,a in enumerate(use)}; put(name,bv[use],[[mp[a] for a in bf[i]] for i in ix],[bu[i] for i in ix],bW[use],N=bN[use]); P[name]['ob'] = use
-up = ~leg; skin('tete',up&~arm&~hs); skin('bras',up&arm&~hs); lo = leg&(cy > YS-.014); skin('jambes',lo&~hs); skin('jambesj',lo&~hj&(cy<YI))
+up = ~leg; TETE = up&~arm&~hs; skin('bras',up&arm&~hs); lo = leg&(cy > YS-.014); skin('jambes',lo&~hs); skin('jambesj',lo&~hj&(cy<YI))
+# ---------- tête : maillage deux fois plus fin, visage dans sa propre image (zone 2), formes d'expression ----------
+LOS = {}  # modèles gardés pour les autres coureurs seulement
+import visage as vi; EYE = {}; q = pose.fitted(H,Fit(AS+'eyes/high-poly/high-poly.mhclo'))+[0,SOLE,0]
+for e,s in (('L',1),('R',-1)): p = q[q[:,0]*s>0]; EYE[e] = (p.min(0)+p.max(0))/2; RO,RZ = float(np.ptp(p[:,1])/2),float(p[:,2].max()-EYE[e][2])
+print('RES œil',round(RO,5),round(RZ,5)); CT = acc.Head(H,B); H.hd = CT
+def lid(v, wu, wd):
+    """paupière fermée"""
+    d = np.zeros_like(v)
+    for e in 'LR':
+        for w,a in ((wu[e],FERME[e][0]),(wd[e],-FERME[e][1])): t = np.radians(a)*w; p = v-EYE[e]; d[:,1] += p[:,1]*np.cos(t)-p[:,2]*np.sin(t)-p[:,1]; d[:,2] += p[:,1]*np.sin(t)+p[:,2]*np.cos(t)-p[:,2]
+    return d
+def lw(b): w = np.zeros(len(H.v)); a = np.array(H.w[b]); w[a[:,0].astype(int)] = a[:,1]; return w
+def ferme_oeil():
+    """angles qui amènent les deux paupières au contact, mesurés sur le visage"""
+    r = {}
+    for e in 'LR':
+        c = EYE[e]; q = body[H.body]; i = H.body[(abs(q[:,0]-c[0]) < .0035)&(np.linalg.norm(q-c,axis=1) < .0165)&(q[:,2] > c[2]+.006)]; p = body[i]-c; el = np.degrees(np.arctan2(p[:,1],p[:,2])); hu = LU[e][i]; hd_ = LD[e][i]; u = el[(hu > .5)].min(); d = el[(hd_ > .3)].max(); r[e] = ((u-d)*.86/max(hu[(hu > .5)].max(),.6),(u-d)*.20/max(hd_.max(),.5))
+    print('RES paupières',{k:(round(float(a),1),round(float(b),1)) for k,(a,b) in r.items()}); return r
+LU = {e: lw('orbicularis03.'+e) for e in 'LR'}; LD = {e: lw('orbicularis04.'+e) for e in 'LR'}; FERME = ferme_oeil()
+def tete():
+    skin('tete',TETE); LOS['tete'] = P.pop('tete')
+    ix = np.nonzero(TETE)[0]; use = np.unique([a for i in ix for a in bf[i]]); mp = {a:i for i,a in enumerate(use)}; f = [[mp[a] for a in bf[i]] for i in ix]; u = [bu[i] for i in ix]; v = bv[use]; kd = KDTree(len(H.body)); [kd.insert(body[i],int(i)) for i in H.body]; kd.balance(); hb = np.array([kd.find(p)[1] for p in v]); forms = [lid(v,{e:LU[e][hb] for e in 'LR'},{e:LD[e][hb] for e in 'LR'})]+[H.formes[n][hb] for n in people.FORMES]
+    S,F2,U2 = vi.affiner(f,u,len(v)); v2 = S(v); W2 = S(bW[use]); z = []
+    for i,q in enumerate(U2):
+        t = vi.au_visage(q)
+        if t.min() > .004 and t.max() < .996: z.append(2); U2[i] = [tuple(x) for x in t]
+        else: z.append(0)
+    F3 = tri(v2,F2,U2)[0]; n0 = normals(v2,F3); M = [S(x) for x in forms]; put('tete',v2,F2,U2,W2,z,N=n0,M=(np.stack(M),np.stack([(normals(v2+x,F3)-n0)*(np.linalg.norm(x,axis=1)>2e-5)[:,None] for x in M])))
+tete()
 def rim(v, F, uv, W, z, zr, M=None, deep=.007, th=.0016, N=None):
     """ourlet : épaisseur et retour intérieur le long des bords ouverts. F quads/tri en listes"""
     from collections import Counter; N = normals(v,tri(v,F,uv)[0]) if N is None else N; ed = {}; uvv = {}
@@ -85,7 +117,7 @@ def cloth(name, what, z0, zr):
         q = np.load(f'{sim}/{kind}_{what}_{c}.npz',allow_pickle=True); D = q['D'].astype(float)
         if c == 'debout': S.append(np.repeat(D[1][-1:],8,0)); continue
         w = ss(20,32,np.arange(32))[:,None,None]; S.append(D[1]*(1-w)+D[0]*w)
-    v = q['v'].astype(float); F = [list(map(int,x)) for x in q['f']]; U = [[tuple(t) for t in x] for x in q['uv']]; W = np.hstack([q['W'],np.zeros((len(v),1))]); Y = tidy(what,v,F,W,np.concatenate(S)); m = Y.mean(0); Z = (Y-m).reshape(len(Y),-1); u,s,vt = np.linalg.svd(Z,full_matrices=False); ev = (s**2).cumsum()/(s**2).sum(); C = u[:,:NC]*s[:NC]; K = vt[:NC].reshape(NC,-1,3); sd = abs(C).max(0); C /= sd; K *= sd[:,None,None]
+    v = q['v'].astype(float); F = [list(map(int,x)) for x in q['f']]; U = [[tuple(t) for t in x] for x in q['uv']]; W = np.hstack([q['W'],np.zeros((len(v),NBONE-len(NAMES)))]); Y = tidy(what,v,F,W,np.concatenate(S)); m = Y.mean(0); Z = (Y-m).reshape(len(Y),-1); u,s,vt = np.linalg.svd(Z,full_matrices=False); ev = (s**2).cumsum()/(s**2).sum(); C = u[:,:NC]*s[:NC]; K = vt[:NC].reshape(NC,-1,3); sd = abs(C).max(0); C /= sd; K *= sd[:,None,None]
     base = v+m; tf = tri(base,F,U)[0]; N = normals(base,tf); V,F2,U2,W2,z2,N2,src = rim(base,F,U,W,[z0]*len(F),zr,N=N,deep=.009)
     dN = np.stack([(normals(base+k*.7,tf)-normals(base-k*.7,tf))/1.4 for k in K]); at,BI,BL = rim.last; KS = K[:,src]; KS[:,at:] = np.einsum('mnkc,nk->mnc',K[:,BI],BL); M = (KS,dN[:,src]*np.where(np.arange(len(src))<len(v),1,0)[None,:,None])
     put(name,V,F2,U2,W2,z2,N=N2,M=M); COEF[name] = dict(run=C[:32],walk=C[32:64],stand=C[64]); err = np.linalg.norm((Z-(C*sd)@vt[:NC]).reshape(len(Y),-1,3),axis=-1); print(f'RES {kind} {name} variance {ev[NC-1]*100:.1f} % ; erreur moyenne {err.mean()*1000:.1f} mm ; {len(V)} sommets')
@@ -102,16 +134,7 @@ def comps(F, n): return g.comps(F,n)
 def fit(path): F = Fit(AS+path); return pose.fitted(H,F)+[0,SOLE,0],F
 v,F = fit('eyes/high-poly/high-poly.mhclo'); c = comps(F.o.f,len(v)); ok = np.array([F.o.t[q][:,0].mean() < .87 or F.o.t[q][:,1].mean() > .2 for q in F.o.ft]); use = np.unique(F.o.f[ok]); mp = -np.ones(len(v),int); mp[use] = np.arange(len(use)); ev = v[use]; en = ev.copy()
 for s in (1,-1): q = ev[:,0]*s > 0; cen = ev[q]; cen = (cen.min(0)+cen.max(0))/2; en[q] = nz(ev[q]-cen)
-put('yeux',ev,[list(map(int,mp[q])) for q in F.o.f[ok]],[[tuple(F.o.t[b]) for b in q] for q in F.o.ft[ok]],np.repeat(one('head'),len(ev),0),[1]*ok.sum(),N=en)
-EYE = {e: H.bones['eye.'+e][0]+[0,SOLE,0] for e in 'LR'}
-def lid(v, wu, wd):
-    """paupière fermée"""
-    d = np.zeros_like(v)
-    for e in 'LR':
-        for w,a in ((wu[e],27.),(wd[e],-7.)): t = np.radians(a)*w; p = v-EYE[e]; d[:,1] += p[:,1]*np.cos(t)-p[:,2]*np.sin(t)-p[:,1]; d[:,2] += p[:,1]*np.sin(t)+p[:,2]*np.cos(t)-p[:,2]
-    return d
-def lw(b): w = np.zeros(len(H.v)); a = np.array(H.w[b]); w[a[:,0].astype(int)] = a[:,1]; return w
-LU = {e: lw('orbicularis03.'+e) for e in 'LR'}; LD = {e: lw('orbicularis04.'+e) for e in 'LR'}; kd = KDTree(len(H.body)); [kd.insert(body[i],int(i)) for i in H.body]; kd.balance(); hb = np.array([kd.find(p)[1] for p in P['tete']['v']]); T = P['tete']; dv = lid(T['v'],{e:LU[e][hb] for e in 'LR'},{e:LD[e][hb] for e in 'LR'}); T['M'] = (dv[None],((normals(T['v']+dv,T['f'])-normals(T['v'],T['f']))*(np.linalg.norm(dv,axis=1)>1e-5)[:,None])[None])
+put('yeux',ev,[list(map(int,mp[q])) for q in F.o.f[ok]],[[tuple(F.o.t[b]) for b in q] for q in F.o.ft[ok]],np.where(ev[:,:1]>0,one("eyeL"),one("eyeR")),[1]*ok.sum(),N=en)
 def near(F): ix,w = F.near(); w = np.clip(w,0,None); return ix,w/np.maximum(w.sum(1,keepdims=True),1e-9)
 for name,path,zz in (('sourcils','eyebrows/eyebrow001/eyebrow001.mhclo',2),('cils','eyelashes/eyelashes01/eyelashes01.mhclo',3)):
     v,F = fit(path); ix,w = near(F); at = lambda q: (q[ix]*w).sum(1); M = None
@@ -121,18 +144,27 @@ for name,path,zz in (('sourcils','eyebrows/eyebrow001/eyebrow001.mhclo',2),('cil
             q = c==u_
             for e in 'LR': up_[e][q] = up_[e][q].max(); dn[e][q] = dn[e][q].max()
             for e in 'LR': (dn if up_[e][q].max() >= dn[e][q].max() else up_)[e][q] = 0
-        dv = lid(v,up_,dn); M = (dv[None],dv[None]*0)
-    nn = nz(v-[0,EYE['L'][1],EYE['L'][2]-.09]); put(name,v,[list(map(int,q)) for q in F.o.f],[[tuple(F.o.t[b]) for b in q] for q in F.o.ft],np.repeat(one('head'),len(v),0),[zz]*len(F.o.f),N=nn,M=M)
-hd = acc.Head(H,B); H.hd = hd
+    nn = nz(v-[0,EYE['L'][1],EYE['L'][2]-.09]); put(name,v,[list(map(int,q)) for q in F.o.f],[[tuple(F.o.t[b]) for b in q] for q in F.o.ft],np.repeat(one('head'),len(v),0),[zz]*len(F.o.f),N=nn,M=M); LOS[name] = P.pop(name)
+P.pop('yeux'); hd = H.hd
+# --- yeux du coureur détaillé : calotte lisse, ombre des paupières
+V,F_,N,W = [],[],[],[]
+for e,s in (('L',1),('R',-1)): cen = EYE[e]; p,f_,n_ = vi.oeil(cen,RO,RZ); o_ = sum(len(x) for x in V); V.append(p); N.append(n_); F_ += [[a+o_ for a in x] for x in f_]; W.append(np.repeat(one('eye'+e),len(p),0)); J[X('eye'+e)] = cen
+V = np.vstack(V); put('yeux',V,F_,[[(0,0)]*len(x) for x in F_],np.vstack(W),[1]*len(F_),N=np.vstack(N)); LOS['yeux'] = {**P['yeux'],'W':np.repeat(one('head'),len(V),0)}
+# --- cils : vraies mèches, chacune suit sa paupière
+F = Fit(packs+('/eyelashes01/plus/eyelashes/mindfront_eyelashes_01/mindfront_eyelashes_01.mhclo' if kind=='m' else '/eyelashes01/plus/eyelashes/mindfront_eyelashes_04/mindfront_eyelashes_04.mhclo')); C_ = vi.brins(F.o,pose.fitted(H,F)+[0,SOLE,0]); C_ = C_[np.random.default_rng(1).permutation(len(C_))[:400 if kind=='m' else 460]]; kd = KDTree(len(H.body)); [kd.insert(body[i],int(i)) for i in H.body]; kd.balance(); rb = np.array([kd.find(tuple(c[0]))[1] for c in C_]); V,F_,U,N,forms = [],[],[],[],[[],[],[],[]]
+for i,c in enumerate(C_):
+    e = 'L' if c[0,0] > 0 else 'R'; r = nz(c-EYE[e]); T_ = nz(np.gradient(c,axis=0)); S_ = nz(np.cross(T_,r)); w_ = np.array([.00030,.00027,.00019,.00004])*(1 if kind=='m' else 1.1); o_ = 8*i; p = np.stack([c-S_*w_[:,None],c+S_*w_[:,None]],1).reshape(-1,3); V.append(p); N.append(np.repeat(r,2,0)); F_ += [[o_+2*k,o_+2*k+1,o_+2*k+3,o_+2*k+2] for k in range(3)]; U += [[(0,1-k/3),(1,1-k/3),(1,1-(k+1)/3),(0,1-(k+1)/3)] for k in range(3)]
+    u_,d_ = LU[e][rb[i]],LD[e][rb[i]]; haut = c[0,1] > EYE[e][1]-.0015; wu = {q:np.full(8,(max(u_,.75) if haut else 0) if q==e else 0.) for q in 'LR'}; wd = {q:np.full(8,(0 if haut else max(d_,.6)) if q==e else 0.) for q in 'LR'}; forms[0].append(lid(p,wu,wd))
+    for k,n in enumerate(people.FORMES): forms[k+1].append(np.repeat(H.formes[n][rb[i]][None],8,0))
+V = np.vstack(V); M = np.stack([np.vstack(x) for x in forms]); put('cils',V,F_,U,np.repeat(one('head'),len(V),0),[3]*len(F_),N=np.vstack(N),M=(M,M*0))
 def hair(name, path, pick=None, zz=4, soft=.55):
     v,F = fit(path); ix,w = near(F); WW = np.einsum('nk,nkb->nb',w,W0[ix]); WW /= np.maximum(WW.sum(1,keepdims=True),1e-9); keep = np.ones(len(F.o.f),bool) if pick is None else pick(v,F); use = np.unique(F.o.f[keep]); mp = -np.ones(len(v),int); mp[use] = np.arange(len(use)); p = v[use]; fs = [list(map(int,mp[q])) for q in F.o.f[keep]]; uv = [[tuple(F.o.t[b]) for b in q] for q in F.o.ft[keep]]; n = normals(p,tri(p,fs,uv)[0]); r = nz(p-hd.C-[0,-.01,0]); n = np.where((n*r).sum(1,keepdims=True)<0,-n,n); put(name,p,fs,uv,WW[use],[zz]*len(fs),N=nz(n*(1-soft)+r*soft)); return p
-hair('h_court','hair/short02/short02.mhclo'); 
+def bas(n):
+    p = P.pop(n); a_,e_,r_ = vi.polaire(p['v'],hd.C); q = hd.rad(a_,np.clip(e_,np.radians(-39),np.radians(89)))+.0015; k_ = np.where(r_ > q,q+(r_-q)*.55,r_)/r_; p['v'] = hd.C+(p['v']-hd.C)*k_[:,None]; LOS[n] = p
+hair('h_court','hair/short02/short02.mhclo'); bas('h_court')
 def afro(name, levels, ratio=None):
     """coque de cheveux : le cuir chevelu poussé vers l'extérieur en couches"""
-    T = P['tete']; v = T['v']; F = T['f']; hc = P['h_court']; t_ = BVHTree.FromPolygons([tuple(x) for x in hc['v']],hc['f'].tolist()); s = np.zeros(len(v)); ad = [set() for _ in v]
-    for x,p in enumerate(v):
-        if p[1] < hd.C[1]-.13: continue
-        r = nz(p-hd.C); h = t_.ray_cast(tuple(p-r*.004),tuple(r),.09); s[x] = h[0] is not None or t_.find_nearest(tuple(p))[3] < .004
+    T = LOS['tete']; v = T['v']; F = T['f']; s = (vi.dedans(kind,v,hd.C) > .001)*1.; s[v[:,1] < hd.C[1]-.13] = 0; ad = [set() for _ in v]
     for q in F.tolist():
         for x in q: ad[x].update(q)
     for _ in range(4): s = np.array([1. if s[i] > .5 and np.mean([s[k] for k in ad[i]]) > .35 or np.mean([s[k] for k in ad[i]] or [0]) > .62 else 0. for i in range(len(v))])
@@ -156,8 +188,15 @@ def afro(name, levels, ratio=None):
 afro('h_afro',range(8)); afro('h_afro_lo',(3,5,6,7),190)
 yk = hd.C[1]
 def tail(v, F): c = comps(F.o.f,len(v)); lo = {u: v[c==u][:,1].min() for u in np.unique(c)}; return np.array([lo[c[q[0]]] < yk-.09*(1 if kind=='m' else .95) and v[c==c[q[0]]][:,2].max() < hd.C[2]-.02 for q in F.o.f])
-hair('h_long','hair/ponytail01/ponytail01.mhclo',lambda v,F: ~tail(v,F)); q = hair('h_queue','hair/ponytail01/ponytail01.mhclo',tail,soft=.25); knot = q[q[:,1] > np.quantile(q[:,1],.985)].mean(0); T = P['h_queue']; d = np.linalg.norm(T['v']-knot,axis=1); w2 = ss(.09,.21,d); w1 = ss(.004,.055,d)*(1-w2); T['W'] = np.zeros((len(d),NBONE)); T['W'][:,X('head')] = 1-w1-w2; T['W'][:,X('tail')] = w1; T['W'][:,X('tail2')] = w2; dirt = nz(np.array([0,-1,-.28])); J[X('tail')] = knot; J[X('tail2')] = knot+dirt*.125
-v,F,U,z = acc.bun(knot); put('h_chignon',v,F,U,np.repeat(one('head'),len(v),0),z)
+hair('h_long','hair/ponytail01/ponytail01.mhclo',lambda v,F: ~tail(v,F)); q = hair('h_queue','hair/ponytail01/ponytail01.mhclo',tail,soft=.25); knot = q[q[:,1] > np.quantile(q[:,1],.985)].mean(0); T = P['h_queue']; d = np.linalg.norm(T['v']-knot,axis=1); w2 = ss(.09,.21,d); w1 = ss(.004,.055,d)*(1-w2); T['W'] = np.zeros((len(d),NBONE)); T['W'][:,X('head')] = 1-w1-w2; T['W'][:,X('tail')] = w1; T['W'][:,X('tail2')] = w2; bas('h_long'); LOS['h_queue'] = P.pop('h_queue'); dirt = nz(np.array([0,-1,-.28])); J[X('tail')] = knot; J[X('tail2')] = knot+dirt*.125
+v,F,U,z = acc.bun(knot); put('h_chignon',v,F,U,np.repeat(one('head'),len(v),0),z); LOS['h_chignon'] = P.pop('h_chignon')
+# --- cheveux du coureur détaillé : des centaines de mèches
+import coiffe
+def meches(n, r, W=None): v,F,U,N,o_ = r; put(n,v,F,U,np.repeat(one('head'),len(v),0) if W is None else W(v),[4]*len(F),N=N); P[n]['edge'] = o_; P[n]['ordre'] = True
+def wq(v): d = np.linalg.norm(v-knot,axis=1); w2 = ss(.09,.21,d); w1 = ss(.004,.055,d)*(1-w2); W = np.zeros((len(d),NBONE)); W[:,X('head')] = 1-w1-w2; W[:,X('tail')] = w1; W[:,X('tail2')] = w2; return W
+a_,e_,r_ = vi.polaire(knot[None],hd.C); knot = hd.at(a_,e_,np.array([.0065]))[0]; J[X('tail')] = knot; J[X('tail2')] = knot+dirt*.125
+meches('h_court',coiffe.court(hd,kind)); meches('h_long',coiffe.tire(hd,kind,knot)); meches('h_queue',coiffe.queue(knot,kind),wq); v,F,U = coiffe.elastique(knot); put('h_elastique',v,F,U,np.repeat(one('head'),len(v),0),[21]*len(F))
+v,F,U,z = acc.bun(knot,(.01,.24,.05,.95)); put('h_chignon',v,F,U,np.repeat(one('head'),len(v),0),z)
 for n in ('casquette','visiere','bandeau','bonnet'): v,F,U,z = acc.hat(H,B,n); put(n,v,F,U,np.repeat(one('head'),len(v),0),z)
 v,F,U,z = acc.watch(H,B); kw = KDTree(nb); [kw.insert(p,i) for i,p in enumerate(bv)]; kw.balance(); wW = np.zeros((1,NBONE)); wW[0,X('fore2L')] = 1; put('montre',v,F,U,np.repeat(wW,len(v),0),z)
 # ---------- ombre propre (occlusion ambiante) ----------
@@ -172,13 +211,15 @@ def ao(name, t, far=.30, eps=.0025):
             if h[0] is not None: s += 1-h[3]/far
         r[i] = 1-s/len(DIR)
     p['ao'] = p['edge'] if 'edge' in p else np.clip(r,0,1)
+for n in LOS: P['lo_'+n] = LOS[n]
 base = ['tete','bras','chaussette','maillot','chaussure','yeux']; t1 = bvh(base+['jambes','short','ceinture']); t2 = bvh(base+['jambesj','jupe','dessous']); t3 = bvh(base+['collant'])
-for n in P: ao(n, t2 if n in ('jupe','jambesj','dessous') else t3 if n=='collant' else t1, .16 if n.startswith('h_') or n in ('yeux','cils','sourcils','casquette','visiere','bandeau','bonnet') else .30)
+for n in P: ao(n, t2 if n in ('jupe','jambesj','dessous') else t3 if n=='collant' else t1, .16 if n.startswith(('h_','lo_h_')) or n in ('yeux','cils','sourcils','casquette','visiere','bandeau','bonnet') else .30)
 P['maillot']['ao'] = np.where(np.isin(np.arange(len(P['maillot']['ao'])),P['maillot']['f'][P['maillot']['z']==6]),P['maillot']['ao']*.75,P['maillot']['ao'])
-print(f'occlusion {time.time()-t0:.0f}s')
+for n in LOS: P.pop('lo_'+n)
+print(f'RES occlusion {time.time()-t0:.0f}s')
 # ---------- niveau allégé pour les autres coureurs ----------
 def decim(name, target):
-    p = P[name]; me = bpy.data.meshes.new(name); me.from_pydata([tuple(x) for x in p['v']],[],p['f'].tolist()); ul = me.uv_layers.new(); ul.data.foreach_set('uv',p['uv'].reshape(-1)); 
+    p = ferme(P[name],'course') if name=='bras' else LOS.get(name) or P[name]; me = bpy.data.meshes.new(name); me.from_pydata([tuple(x) for x in p['v']],[],p['f'].tolist()); ul = me.uv_layers.new(); ul.data.foreach_set('uv',p['uv'].reshape(-1)); 
     for i in range(24): me.materials.append(None)
     me.polygons.foreach_set('material_index',p['z'].tolist()); ob = bpy.data.objects.new(name,me); bpy.context.scene.collection.objects.link(ob); d = ob.modifiers.new('d','DECIMATE'); d.ratio = min(1,target/len(p['f'])); d.use_collapse_triangulate = True; m2 = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get())); n = len(m2.vertices); v = np.empty(n*3); m2.vertices.foreach_get('co',v); v = v.reshape(-1,3); F = np.array([list(q.vertices) for q in m2.polygons]); z = np.array([q.material_index for q in m2.polygons]); u = np.empty(len(m2.loops)*2); m2.uv_layers.active.data.foreach_get('uv',u); u = u.reshape(-1,3,2); bpy.data.objects.remove(ob)
     t = BVHTree.FromPolygons([tuple(x) for x in p['v']],p['f'].tolist()); I = np.zeros((n,3),int); L = np.zeros((n,3))
@@ -187,8 +228,18 @@ def decim(name, target):
     at = lambda q: np.einsum('nk,nk...->n...',L,q[I]); r = dict(v=v,f=F,uv=u,z=z,W=at(p['W']),N=nz(at(p['N'])),ao=at(p['ao']),M=None)
     if p['M'] is not None and name in COEF: r['M'] = tuple(np.stack([at(c) for c in m[:5]]) for m in p['M'])
     return r
-LOD = {'tete':900,'bras':620,'jambes':520,'jambesj':560,'chaussette':150,'collant':620,'dessous':260,'ceinture':120,'maillot':900,'short':420,'jupe':420,'chaussure':1100,'yeux':60,'sourcils':40,'h_court':620,'h_long':460,'h_queue':420,'h_chignon':260,'h_afro':760,'casquette':420,'visiere':320,'bandeau':200,'bonnet':420}
+# les autres coureurs n'ont pas de doigts articulés : main moulée à demi fermée, poids rendus à la main
+import json; CB = json.load(open(HERE+'/doigts.json')); AXE = {n: H.doigts[os_(n)] for n in NT[NB0+2:]}
+def ferme(p, k):
+    q = {**p,'v':p['v'].copy(),'N':p['N'].copy(),'W':p['W'].copy()}; v,N,W = q['v'],q['N'],q['W']; v2 = p['v']*W[:,:NB0].sum(1)[:,None]; N2 = p['N']*W[:,:NB0].sum(1)[:,None]
+    for e in 'LR':
+        for i in range(1,6):
+            R,t = np.eye(3),np.zeros(3)
+            for a in (1,2,3): n = f'd{i}{a}{e}'; j_ = j(n); r = pose.exp(AXE[n]*np.radians(CB[k][str(i)][a-1])); t = R@(j_-r@j_)+t; R = R@r; w = W[:,X(n)][:,None]; v2 += w*(p['v']@R.T+t); N2 += w*(p['N']@R.T)
+        W[:,X('hand'+e)] += W[:,[X(f'd{i}{a}{e}') for i in range(1,6) for a in (1,2,3)]].sum(1)
+    q['v'],q['N'] = v2,nz(N2); W[:,NB0+2:] = 0; W[:,X('head')] += W[:,NB0:NB0+2].sum(1); W[:,NB0:] = 0; return q
+LOD = {'tete':1500,'bras':620,'jambes':520,'jambesj':560,'chaussette':150,'collant':620,'dessous':260,'ceinture':120,'maillot':900,'short':420,'jupe':420,'chaussure':1100,'yeux':60,'sourcils':40,'h_court':620,'h_long':460,'h_queue':420,'h_chignon':260,'h_afro':760,'casquette':420,'visiere':320,'bandeau':200,'bonnet':420}
 A_ = P.pop('h_afro_lo'); Q = {n: decim(n,k) for n,k in LOD.items() if n != 'h_afro'}; Q['h_afro'] = {**A_,'M':None}
 HT = {'C':hd.C.tolist(),'r':hd.r.round(4).tolist(),'p0':hd.p0,'dp':hd.dp,'rim':acc.RIM}
-pickle.dump(dict(hi=P,lo=Q,J=J,names=NT,par=[-1 if a=='hips' else NT.index(PAR[a]) for a in NAMES]+[NT.index('tail')],coef=COEF,hat=HT,l1=B.l1,l2=B.l2,ha=B.ha,h=H.h,eye=[EYE['L'].tolist(),EYE['R'].tolist()]),open(f'{out}/{kind}.pkl','wb'))
+pickle.dump(dict(hi=P,lo=Q,J=J,names=NT,par=[-1 if a=='hips' else NT.index(PAR[a]) for a in NAMES]+[NT.index('tail')]+[NT.index('head')]*2+[NT.index('hand'+n[3] if n[2]=='1' else f'd{n[1]}{int(n[2])-1}{n[3]}') for n in NT[NB0+2:]],nb=NB0,axe=[AXE[n].tolist() for n in NT[NB0+2:]],coef=COEF,hat=HT,l1=B.l1,l2=B.l2,ha=B.ha,h=H.h,ro=RO/(RZ/1.028),eye=[EYE['L'].tolist(),EYE['R'].tolist()]),open(f'{out}/{kind}.pkl','wb'))
 nt = lambda d: sum(len(p['f']) for p in d.values()); print(f'RES {kind} détaillé {nt(P)} triangles, allégé {nt(Q)} ; {time.time()-t0:.0f}s ;', {n:(len(p['v']),len(p['f'])) for n,p in P.items()})

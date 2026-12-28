@@ -111,3 +111,4 @@ body.stream{background:#101a18}.live{min-height:100%;display:grid;grid-template-
 .trip{display:flex;gap:22px;align-items:center;padding:18px 20px;margin:0}.trip svg{width:240px;height:240px;flex:none}.trip path{fill:none;stroke-linejoin:round;stroke-linecap:round}.trip .all{stroke:#b9c6c2;stroke-width:9}.trip .did{stroke:var(--hot);stroke-width:13}.trip circle{fill:var(--hot);stroke:#fff;stroke-width:9}.trip h3{font-size:21px;font-weight:600}.trip p{color:var(--soft);margin:6px 0 14px}.trip .adv{height:8px;border-radius:8px;background:var(--line);overflow:hidden;margin-bottom:14px}.trip .adv i{display:block;height:100%;border-radius:8px;background:var(--hot)}
 .map p{text-align:center;margin-top:6px}
 @media(max-width:560px){.trip{flex-direction:column;align-items:stretch}.trip svg{align-self:center}}
+.pres{position:absolute;left:clamp(18px,4vw,64px);bottom:26px;pointer-events:auto}@media(max-width:900px){.pres{left:18px;bottom:calc(46vh + 26px)}}

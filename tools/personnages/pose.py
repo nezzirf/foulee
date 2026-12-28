@@ -13,6 +13,10 @@ D = np.radians; CLAV = -12
 U = nz(np.array([np.sin(D(24)),-np.cos(D(24)),-.12])); _w = nz(Z-(Z@U)*U); _w = exp(U*D(16))@_w; F = np.cos(D(58))*U+np.sin(D(58))*_w; HG = nz(np.cross(U,F)); P = nz(np.array([-.93,-.36,.0])-(np.array([-.93,-.36,0])@F)*F)
 HD = nz(F*np.cos(D(6))-P*np.sin(D(6)))  # main dans l'axe, à peine en extension
 CARM = fmap(U,HG,X,np.array([0,-.87,.5])); CFORE = fmap(F,P,X,-Y); CHAND = fmap(HD,P,X,-Y)
+POUCE = -14  # le pouce repose le long de l'index, à peine tourné vers la paume (côté index = -ax)
+def paume(Fo, but, k=.5):
+    """tourne l'avant-bras sur lui-même : en moyenne, la paume regarde vers « but » (sans but : pouce vers le haut)"""
+    d = Fo@F; p = Fo@P; t = np.cross(d,Y)-.30*Y if but is None else but+0*d; t = nz(t-(d*t).sum(-1)[...,None]*d); a = np.arctan2((np.cross(p,t)*d).sum(-1),(p*t).sum(-1)); m = np.angle(np.exp(1j*a).mean()); return Fo@exp(F*(m+(1-k)*np.angle(np.exp(1j*(a-m))))[...,None])
 def repose(H):
     b = H.bones; hd = {k: v[0] for k,v in b.items()}; tl = {k: v[1] for k,v in b.items()}; W = {}
     for e,m in (('.L',np.eye(3)),('.R',M3)):
@@ -20,10 +24,12 @@ def repose(H):
         QA = fmap(u0,h0,U,HG); QF = fmap(f0,p0,F,P); QH = fmap(fd,p0,HD,P); cl = rz(np.array(D(CLAV)))
         Sa,Ta = swing(cl.T@QA,u0); Sf,Tf = swing(QA.T@QF,f0); W.update({'clavicle'+e: mm(cl), 'shoulder01'+e: mm(cl), 'upperarm01'+e: mm(cl@Sa@part(Ta,.4)), 'upperarm02'+e: mm(QA), 'lowerarm01'+e: mm(QA@Sf@part(Tf,.35)), 'lowerarm02'+e: mm(QF), 'wrist'+e: mm(QH)})
         H.twist = [float(np.degrees(np.linalg.norm(log(x)))) for x in (Ta,Tf)]
-        for i,(c1,c2,c3) in {2:(42,62,34),3:(50,66,38),4:(54,68,40),5:(56,68,42)}.items():
-            ax = nz(np.cross(HD,P)); fan = exp(P*D({2:-3,3:0,4:3,5:7}[i])); R0 = fan@QH
-            for j,c in ((1,c1),(2,c1+c2),(3,c1+c2+c3)): W[f'finger{i}-{j}{e}'] = mm(exp(ax*D(c))@R0)
-        ta = nz(np.cross(HD,P)); T0 = exp(HD*D(-34))@exp(ta*D(16))@QH; W['finger1-1'+e] = mm(T0); td = nz(T0@d('finger1-1','finger1-3')); tx = nz(np.cross(td, nz(P*.5-np.cross(HD,P)*0+HD*.2+nz(np.cross(P,HD))*(-.6)))); W['finger1-2'+e] = mm(exp(tx*D(18))@T0); W['finger1-3'+e] = mm(exp(tx*D(44))@T0)
+        ax = nz(np.cross(HD,P)); H.doigts = getattr(H,'doigts',{}); mir = np.array([1,1,1.]) if e=='.L' else np.array([1,-1,-1.])
+        for i,(c1,c2,c3) in {2:(9,17,9),3:(14,20,11),4:(19,23,13),5:(24,25,14)}.items():
+            fd_ = QH@d(f'finger{i}-1',f'finger{i}-3'); ec = np.arctan2(np.cross(HD,fd_)@P,fd_@HD); R0 = exp(P*(-ec*.85))@QH  # doigts rapprochés
+            for j,c in ((1,c1),(2,c1+c2),(3,c1+c2+c3)): W[f'finger{i}-{j}{e}'] = mm(exp(ax*D(c))@R0); H.doigts[f'finger{i}-{j}{e}'] = ax*mir
+        t0 = nz(QH@d('finger1-1','finger1-3')); t1 = nz(HD*.80-ax*.52+P*.22); cr = np.cross(t0,t1); T0 = exp(t1*D(POUCE))@exp(nz(cr)*np.arctan2(np.linalg.norm(cr),t0@t1))@QH; W['finger1-1'+e] = mm(T0); td = nz(T0@d('finger1-1','finger1-3')); tx = nz(np.cross(td, nz(P*.55-nz(np.cross(P,HD))*.6+HD*.2))); W['finger1-2'+e] = mm(exp(tx*D(8))@T0); W['finger1-3'+e] = mm(exp(tx*D(20))@T0)
+        for j in (1,2,3): H.doigts[f'finger1-{j}{e}'] = tx*mir
         W['upperleg01'+e] = W['upperleg02'+e] = W['lowerleg01'+e] = W['lowerleg02'+e] = mm(rz(np.array(D(-3.2)))); W['foot'+e] = np.eye(3)
     G, Pn = {}, {}
     def go(n):

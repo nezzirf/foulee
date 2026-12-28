@@ -11,6 +11,8 @@ def write(p, a, q=82):
 def resize(a, w, h=None):
     h = h or w; b = o.ImageBuf(np.ascontiguousarray(a.astype('f4'))); r = o.ImageBufAlgo.resize(b, filtername='lanczos3', roi=o.ROI(0,w,0,h,0,1,0,a.shape[2])); return np.asarray(r.get_pixels(o.FLOAT)).reshape(h,w,-1)
 def blur(a, r):
+    if r >= 15:  # grand flou : calculé sur une image réduite, bien plus vite
+        k = int(r//6); h,w = a.shape[:2]; return resize(blur(resize(a,max(8,w//k),max(8,h//k)),r/k),w,h)
     b = o.ImageBuf(np.ascontiguousarray(a.astype('f4'))); k = o.ImageBufAlgo.make_kernel('gaussian',r,r); return np.asarray(o.ImageBufAlgo.convolve(b,k).get_pixels(o.FLOAT)).reshape(a.shape)
 lin = lambda c: np.where(c<=.04045,c/12.92,((np.clip(c,0,None)+.055)/1.055)**2.4); srgb = lambda c: np.where(c<=.0031308,c*12.92,1.055*np.clip(c,1e-9,None)**(1/2.4)-.055)
 def raster(tris, n):

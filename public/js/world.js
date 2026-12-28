@@ -217,17 +217,20 @@ function softbox(gl) {
   const p = new T.PMREMGenerator(gl); box = p.fromScene(s, .035).texture; p.dispose(); s.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); return box;
 }
 export class Studio {
-  scene = new T.Scene(); camera = new T.PerspectiveCamera(28, 1, .1, 50); angle = .5; mode = 'home';
+  scene = new T.Scene(); camera = new T.PerspectiveCamera(28, 1, .1, 50); angle = .5; mode = 'home'; near = false; #z = 0;
   constructor(look, gl) {
-    this.runner = new Runner(look); this.scene.add(this.runner.root, new T.HemisphereLight('#ffffff', '#b9c4c4', gl ? .55 : 2.1)); if (gl) { this.scene.environment = softbox(gl); this.scene.environmentIntensity = .62; }
-    const k = new T.DirectionalLight('#fff6e8', 3); k.position.set(3, 5, 4); k.castShadow = true; k.shadow.mapSize.set(2048, 2048); Object.assign(k.shadow.camera, { left: -2, right: 2, top: 3, bottom: -1 }); k.shadow.radius = 7; k.shadow.bias = -.0005; k.shadow.normalBias = .02;
-    const r = new T.DirectionalLight('#cfe9ff', 1.6); r.position.set(-4, 3, -3); this.scene.add(k, r);
+    this.runner = new Runner(look); this.scene.add(this.runner.root, new T.HemisphereLight('#ffffff', '#b9c4c4', gl ? .30 : 2.1)); if (gl) { this.scene.environment = softbox(gl); this.scene.environmentIntensity = .60; }
+    const k = new T.DirectionalLight('#fff4e4', 2.7); k.position.set(3.4, 4.2, 4); k.castShadow = true; k.shadow.mapSize.set(2048, 2048); Object.assign(k.shadow.camera, { left: -2, right: 2, top: 3, bottom: -1 }); k.shadow.radius = 7; k.shadow.bias = -.0005; k.shadow.normalBias = .02;
+    const r = new T.DirectionalLight('#cfe4ff', 2.2); r.position.set(-4, 3, -3); this.scene.add(k, r);
     const f = new T.Mesh(new T.CircleGeometry(4, 48).rotateX(-Math.PI / 2), new T.ShadowMaterial({ opacity: .2 })); f.receiveShadow = true; this.scene.add(f);
   }
   update(dt, w, h) {
     this.runner.animate(dt, 0); this.runner.root.rotation.y = this.angle;
     const room = this.mode === 'room', narrow = w < 900; this.camera.aspect = w / h;
-    this.camera.position.set(0, 1.15, room ? 4.5 : 4.55); this.camera.lookAt(0, .93, 0);
-    this.camera.setViewOffset(w, h, narrow ? 0 : room ? w * .2 : -w * .305, 0, w, h);
+    // vestiaire « de près » : la caméra vient cadrer le visage
+    this.#z += ((this.near && room ? 1 : 0) - this.#z) * Math.min(1, dt * 5); const z = this.#z * this.#z * (3 - 2 * this.#z), y = this.runner.headY, m = (a, b) => a + (b - a) * z;
+    this.camera.position.set(0, m(1.15, y + .02), m(room ? narrow ? 9.2 : 4.5 : 4.55, 1.12)); // en hauteur, tout le corps tient au-dessus du panneau
+    this.camera.lookAt(0, m(.93, y - .035), 0);
+    this.camera.setViewOffset(w, h, narrow ? 0 : room ? w * .2 : -w * .305, narrow && room ? h * .2 : 0, w, h);
   }
 }

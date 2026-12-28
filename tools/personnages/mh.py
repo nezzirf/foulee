@@ -36,9 +36,11 @@ class Human:
                             s.target(f'breast/{sex}-young-{mw}-{cu}cup-{fi}firmness', a*b*c*d)
     def both(s, name, k):
         for e in 'lr': s.target(name.replace('*', e+'-'), k)
-    def finish(s, height=None):
+    def finish(s, height=None, traits=()):
         """pieds au sol, en mètres"""
-        body = np.unique(s.o.f[s.o.g == 'body']); s.body = body; y0 = s.v[body,1].min(); s.v = s.v*.1; s.v[:,1] -= y0*.1; h = np.ptp(s.v[body,1])
+        body = np.unique(s.o.f[s.o.g == 'body']); s.body = body; y0 = s.v[body,1].min(); h0 = np.ptp(s.v[body,1])*.1
+        for n,k in traits: s.both(n,k) if '*' in n else s.target(n,k)  # traits du visage : ne changent pas la taille du corps
+        s.v = s.v*.1; s.v[:,1] -= y0*.1; h = h0
         s.k = height/h if height else 1; s.v *= s.k; s.h = h*s.k
         J = {k: s.v[ix].mean(0) for k,ix in s.sk['joints'].items()}; s.bones = {b: (J[d['head']], J[d['tail']], d['parent']) for b,d in s.sk['bones'].items()}
         return s

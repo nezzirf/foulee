@@ -5,6 +5,8 @@ SETS = {'marche35':['35_01','35_05'],'marche16':['16_15'],'marche07':['07_01'],'
 # tangage moyen voulu (degrés, + vers le haut) : bassin, lombaires, dos, thorax, cou, tête
 MARCHE = (-4,-4,-4,-3,-6,-3); COURSE = (-8,-10,-10,-9,-9,-4); VITE = (-10,-13,-13,-12,-11,-4)
 SRC = ['Hips','LowerBack','Spine','Spine1',None,'Head']
+# où regarde la paume gauche : en course pouce vers le haut, en marche vers la cuisse
+PAUME = {True: None, False: np.array([-.93,-.08,-.36])}
 def upper(c, post):
     r = c['r']; n = len(r['Hips']); inv = lambda R: np.swapaxes(R,-1,-2); W = {}; src = {}
     for b,s,m in zip(['hips','spine1','spine2','chest','neck','head'], SRC, post):
@@ -12,7 +14,7 @@ def upper(c, post):
     L = {'hips': W['hips'], 'spine1': inv(W['hips'])@W['spine1'], 'spine2': inv(W['spine1'])@W['spine2'], 'chest': inv(W['spine2'])@W['chest'], 'neck': inv(W['chest'])@W['neck'], 'head': inv(W['neck'])@W['head']}
     for e,s,m,ph in (('L','Left',np.eye(3),0),('R','Right',M3,0)):
         g = lambda R: m@R@m; chs = g(src['chest']); wc = g(W['chest']); Q = inv(chs)@g(r[s+'Shoulder']); cl = part(np.linalg.inv(mean(Q))@Q,.8); wcl = wc@cl
-        A = wc@inv(chs)@g(r[s+'Arm'])@CARM; Fo = wc@inv(chs)@g(r[s+'ForeArm'])@CFORE; q = inv(g(r[s+'ForeArm']))@g(r[s+'Hand']); q = part(np.linalg.inv(mean(q))@q,.45); ha = CFORE.T@q@CFORE
+        A = wc@inv(chs)@g(r[s+'Arm'])@CARM; Fo = wc@inv(chs)@g(r[s+'ForeArm'])@CFORE; Fo = paume(Fo,PAUME[c['duty']<.45]); q = inv(g(r[s+'ForeArm']))@g(r[s+'Hand']); q = part(np.linalg.inv(mean(q))@q,.45); ha = CFORE.T@q@CFORE
         S1,T1 = swing(inv(wcl)@A,U); S2,T2 = swing(inv(A)@Fo,F); a1 = S1@part(T1,.4); f1 = S2@part(T2,.35)
         loc = {'clav': cl, 'arm1': a1, 'arm2': inv(a1)@inv(wcl)@A, 'fore1': f1, 'fore2': inv(f1)@inv(A)@Fo, 'hand': ha}
         for k,R in loc.items(): L[k+e] = m@R@m
@@ -39,9 +41,11 @@ def build(cmu, name, post=None, files=None):
 def pose_debout(cmu, n=128):
     """debout, détendu : respiration, léger balancement, regard qui se promène"""
     W = build(cmu,'marche35'); t = np.arange(n)/n*2*np.pi; one = lambda R: np.broadcast_to(R,(n,3,3)).copy(); L = {}; s,c = np.sin,np.cos; I = np.zeros(n)
-    for a in NAMES:
-        if a[:-1] in ('clav','arm1','arm2','fore1','fore2','hand'):
-            R = mean(W['L'][a]); L[a] = one(part(R,.55) if a[:-1]=='fore1' else R)
+    # bras le long du corps, coude à peine fléchi, paume vers la cuisse
+    u = nz(np.array([.17,-1,-.035])); f = nz(np.array([.055,-1,.17])); A = fmap(U,HG,u,nz(np.cross(u,f))); Fo = fmap(F,P,f,np.array([-.93,0,-.36])); Ha = fmap(HD,P,nz(f+[-.05,0,.02]),np.array([-.93,0,-.36])); inv = np.transpose
+    for e,m in (('L',np.eye(3)),('R',M3)):
+        cl = m@mean(W['L']['clav'+e])@m; S1,T1 = swing(inv(cl)@A,U); S2,T2 = swing(inv(A)@Fo,F); a1 = S1@part(T1,.4); f1 = S2@part(T2,.35)
+        for k,R in {'clav':cl,'arm1':a1,'arm2':inv(a1)@inv(cl)@A,'fore1':f1,'fore2':inv(f1)@inv(A)@Fo,'hand':inv(Fo)@Ha}.items(): L[k+e] = one(m@R@m)
     br = s(2*t); sw = s(t); L['hips'] = rx(I+D(1.5))@rz(D(.9)*sw); L['spine1'] = rx(I+D(1.)-D(.3)*br)@rz(-D(.5)*sw); L['spine2'] = rx(I+D(.5)-D(.4)*br)@rz(-D(.4)*sw); L['chest'] = rx(I-D(1.)-D(.6)*br); L['neck'] = rx(I+D(3)+D(.5)*br)@ry(D(3.)*s(t+.6)+D(1.2)*s(3*t)); L['head'] = rx(I-D(3)+D(.6)*s(2*t+1))@ry(D(4.5)*s(t+.4)+D(1.5)*s(3*t+.5))@rz(D(.8)*s(t))
     for e,g in (('L',1),('R',-1)): L['clav'+e] = rz(g*(D(.5)+D(.7)*br))@L['clav'+e]; L['arm1'+e] = rz(g*(-D(1.)-D(.8)*br))@L['arm1'+e]
     G = {}; ax = .128; zf = {'L':.022,'R':-.030}; px = .011*sw
