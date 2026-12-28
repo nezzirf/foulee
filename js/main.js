@@ -77,10 +77,11 @@ function pace(ms) {
   if (avg > 26) { flow.calm = 0; if (!e) flow.base = avg; if (e === 3 && avg > flow.base * .9) { flow.lock = true; e = 1; } else if (!flow.lock && e < CRANS.length - 1) { flow.top = e + 1; e++; } } else if (avg < 18.5) { if (++flow.calm > 14 && e > 0 && (e > flow.top || flow.calm > 60)) { e--; flow.calm = 0; } } else flow.calm = 0;
   if (e !== flow.eco) { flow.eco = e; size(); } if (world) world.eco = flow.eco;
 }
-function size() { if (!gl) return; gl.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'haute' ? 1.75 : 1) * CRANS[flow.eco]); gl.setSize(innerWidth, innerHeight, false); if (world) { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); } }
+function size() { if (!gl) return; gl.setPixelRatio(run && world ? Math.min(devicePixelRatio, S.quality === 'haute' ? 1.75 : 1) * CRANS[flow.eco] : Math.min(devicePixelRatio, 2)); // seul au vestiaire ou à l'accueil : image toujours fine
+  gl.setSize(innerWidth, innerHeight, false); if (world) { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); } }
 addEventListener('resize', size); size();
 function frame(now) {
-  requestAnimationFrame(frame); const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
+  requestAnimationFrame(frame); if (size.course !== !!(run && world)) { size.course = !size.course; size(); } const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
   if (!gl) return;
   if (run && world) {
     if (!thumb) pace(ms);
@@ -300,10 +301,13 @@ function editor(w) {
 const COL = ['#0f7a5f', '#d8f34e', '#e54a1e', '#f2b632', '#2f6fd6', '#7a4bc2', '#e76f9a', '#1c2626', '#8a9493', '#ffffff'];
 const PARTS = [['Haut', ['top', COL], ['top2', COL, 'Motif'], ['pattern', { uni: 'Uni', chevron: 'Chevrons', bande: 'Bande', rayures: 'Rayures', moitie: 'Bicolore' }]], ['Bas', ['bottom', { short: 'Short', collant: 'Collant', jupe: 'Jupe' }], ['bottomColor', COL]], ['Chaussures', ['shoes', COL]], ['Chaussettes', ['socks', COL]],
   ['Accessoire', ['head', { aucun: 'Aucun', casquette: 'Casquette', visiere: 'Visière', bandeau: 'Bandeau', bonnet: 'Bonnet' }], ['headColor', COL]], ['Silhouette', ['body', BODY]], ['Cheveux', ['hairStyle', { court: 'Courts', long: 'Queue-de-cheval', chignon: 'Chignon', afro: 'Afro', rase: 'Rasés' }], ['hair', ['#1d1512', '#4a2d1c', '#6b3f22', '#a8713a', '#d9b36c', '#b5482a', '#a9adad']]], ['Peau', ['skin', ['#f4d0b2', '#e0ac86', '#c98d63', '#a56c46', '#7a4a30', '#4f3022']]]];
+const PRES = ['hairStyle', 'hair', 'skin', 'head', 'headColor', 'body'];
 function room() {
-  studio.mode = 'room'; studio.angle = 0.45;
-  screen('room', `<div class="bar" style="pointer-events:auto">${header('Vestiaire')}</div><section class="room-ui" style="pointer-events:auto">${PARTS.map(([t, ...g]) => `<h3>${t}</h3>${g.map(([k, o, sub]) => `${sub ? `<h3>${sub}</h3>` : ''}<div class="sws" style="margin-bottom:10px">${Array.isArray(o) ? o.map((c, i) => `<button class="col" style="background:${c}" data-l="${k}" data-v="${c}" aria-label="${t}, couleur ${i + 1}" aria-pressed="${db.look[k] === c}"></button>`).join('') : Object.entries(o).map(([v, n]) => `<button class="opt" data-l="${k}" data-v="${v}" aria-pressed="${db.look[k] === v}">${n}</button>`).join('')}</div>`).join('')}`).join('')}</section>`, true);
-  $$('[data-l]').forEach((b) => b.onclick = () => { db.look[b.dataset.l] = b.dataset.v; save(); studio.runner.setLook(db.look); $$(`[data-l=${b.dataset.l}]`).forEach((x) => x.setAttribute('aria-pressed', x === b)); });
+  studio.mode = 'room'; studio.angle = 0.45; studio.near = false; const pres = (on) => { studio.near = on; if (on && Math.abs(studio.angle) > .6) studio.angle = .3; $('#pres').textContent = on ? 'Voir en entier' : 'Voir de près'; };
+  screen('room', `<div class="bar" style="pointer-events:auto">${header('Vestiaire')}</div><button class="pill pres" id="pres">Voir de près</button><section class="room-ui" style="pointer-events:auto">${PARTS.map(([t, ...g]) => `<h3>${t}</h3>${g.map(([k, o, sub]) => `${sub ? `<h3>${sub}</h3>` : ''}<div class="sws" style="margin-bottom:10px">${Array.isArray(o) ? o.map((c, i) => `<button class="col" style="background:${c}" data-l="${k}" data-v="${c}" aria-label="${t}, couleur ${i + 1}" aria-pressed="${db.look[k] === c}"></button>`).join('') : Object.entries(o).map(([v, n]) => `<button class="opt" data-l="${k}" data-v="${v}" aria-pressed="${db.look[k] === v}">${n}</button>`).join('')}</div>`).join('')}`).join('')}</section>`, true);
+  $('#pres').onclick = () => pres(!studio.near);
+  $$('[data-l]').forEach((b) => b.onclick = () => { db.look[b.dataset.l] = b.dataset.v; save(); pres(PRES.includes(b.dataset.l)); // cheveux, peau… : on s'approche du visage
+    studio.runner.setLook(db.look); $$(`[data-l=${b.dataset.l}]`).forEach((x) => x.setAttribute('aria-pressed', x === b)); });
 }
 
 /* ---------- Mode vidéo : la séance par-dessus une autre appli ---------- */
