@@ -25,7 +25,7 @@ test('texte : répétitions, allures, pentes, distances', () => {
 });
 test('ZWO', () => {
   const w = fromZwo('<workout_file><name>VO2 &amp; co</name><sportType>run</sportType><workout><Warmup Duration="600" PowerLow="0.5" PowerHigh="0.7"/><IntervalsT Repeat="3" OnDuration="60" OffDuration="30" OnPower="1.1" OffPower="0.5"/><SteadyState Duration="300" Power="0.6"><textevent message="x"/></SteadyState></workout></workout_file>', { vma: 12 });
-  assert.equal(w.name, 'VO2 & co'); assert.equal(w.steps.length, 11); assert.equal(w.steps[4][1], 11.2); assert.equal(w.steps.reduce((a, s) => a + s[0], 0), 1170);
+  assert.equal(w.name, 'VO2 & co'); assert.equal(w.steps.length, 8); assert.deepEqual(w.steps[0], [600, 5.1, 0, 'Échauffement', 7.1, 0], 'montée progressive'); assert.equal(w.steps[1][1], 11.2); assert.equal(w.steps.reduce((a, s) => a + s[0], 0), 1170);
 });
 test('FIT : séance avec répétition', () => {
   const o = [], u8 = (...x) => o.push(...x), u16 = (x) => u8(x & 255, x >> 8), u32 = (x) => { for (let i = 0; i < 4; i++) u8(Math.floor(x / 256 ** i) & 255); };

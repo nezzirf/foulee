@@ -40,8 +40,10 @@ function clean(p, base) {
   for (const [k, v] of Object.entries(p.look ?? {})) if (/^\w{1,20}$/.test(k) && typeof v === 'string' && /^#?\w{1,20}$/.test(v)) look[k] = v;
   const history = (Array.isArray(p.history) ? p.history : []).slice(0, 500).filter((h) => h && Number.isFinite(h.start) && h.start > 0 && h.start < 8e15).map((h) => ({ title: txt(h.title, 60, 'Course'), start: h.start, ...Object.fromEntries(['time', 'dist', 'climb', 'kcal', 'avgHr', 'maxHr'].map((k) => [k, nb(h[k], 0, 1e6, 0)])) }));
   const pas = (a) => (Array.isArray(a) ? [nb(a[0], 0, 7200, 60), nb(a[1], 0, 25, 5), nb(a[2], 0, 15, 0)] : null);
-  const custom = (Array.isArray(p.custom) ? p.custom : []).slice(0, 200).filter((w) => w && /^[\w-]{1,40}$/.test(w.id) && Array.isArray(w.steps) && w.steps.length && w.steps.every(Array.isArray)).map((w) => ({ id: w.id, name: txt(w.name, 40, 'Séance'), text: txt(w.text, 80), kmh: true, steps: w.steps.slice(0, 500).map((a) => [Math.max(1, pas(a)[0]), pas(a)[1], pas(a)[2], txt(a[3], 40)]),
-    ...(Array.isArray(w.blocks) && w.blocks.every((b) => b && Array.isArray(b.a)) ? { blocks: w.blocks.slice(0, 100).map((b) => ({ n: Math.round(nb(b.n, 1, 30, 1)), a: pas(b.a), b: pas(b.b) })) } : {}) }));
+  const fin = (a, i) => (a?.length > i ? [nb(a[i], 0, 25, 5), nb(a[i + 1], 0, 15, 0)] : []); // bloc progressif : vitesse et pente à la fin
+  const bloc = (a) => (Array.isArray(a) ? [...pas(a), ...fin(a, 3)] : null);
+  const custom = (Array.isArray(p.custom) ? p.custom : []).slice(0, 200).filter((w) => w && /^[\w-]{1,40}$/.test(w.id) && Array.isArray(w.steps) && w.steps.length && w.steps.every(Array.isArray)).map((w) => ({ id: w.id, name: txt(w.name, 40, 'Séance'), text: txt(w.text, 80), kmh: true, steps: w.steps.slice(0, 500).map((a) => [Math.max(1, pas(a)[0]), pas(a)[1], pas(a)[2], txt(a[3], 40), ...fin(a, 4)]),
+    ...(Array.isArray(w.blocks) && w.blocks.every((b) => b && Array.isArray(b.a)) ? { blocks: w.blocks.slice(0, 100).map((b) => ({ n: Math.round(nb(b.n, 1, 30, 1)), a: bloc(b.a), b: bloc(b.b) })) } : {}) }));
   const resume = Object.fromEntries(Object.entries(p.resume && typeof p.resume === 'object' ? p.resume : {}).slice(0, 20).filter(([k, v]) => /^\w{1,30}$/.test(k) && v && typeof v === 'object').map(([k, v]) => [k, { at: nb(v.at, 0, 1e6, 0), laps: Math.round(nb(v.laps, 0, 1e5, 0)) }]));
   return fill({ id: p.id, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : COLORS[0], settings, look, history, custom, resume, route: txt(p.route, 30) }, base);
 }

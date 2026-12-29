@@ -1,4 +1,5 @@
-// Une étape : [secondes, % VMA, pente en niveaux, libellé]
+import { fmtNum } from './session.js';
+// Une étape : [secondes, % VMA, pente en niveaux, libellé]. Progressive, elle a en plus [vitesse, pente] à la fin.
 const rep = (n, ...steps) => Array.from({ length: n }, () => steps).flat();
 export const WORKOUTS = [
   { id: 'footing', name: 'Footing tranquille', text: 'Allure où tu peux parler.', steps: [[300, 50, 0, 'Échauffement'], [1200, 65, 1, 'Footing'], [300, 45, 0, 'Retour au calme']] },
@@ -11,7 +12,14 @@ export const WORKOUTS = [
 /** Convertit en vitesses réelles, plafonnées par le réglage de vitesse max. */
 export function build(w, { vma, maxSpeed }) {
   let t = 0;
-  const steps = w.steps.map(([dur, x, incline, label]) => { const s = { start: t, dur, speed: Math.min(maxSpeed, Math.max(1, Math.round((w.kmh ? x : vma * x / 100) * 10) / 10)), incline, label }; t += dur; return s; });
+  const steps = w.steps.map(([dur, x, incline, label, x2 = x, incline2 = incline]) => { const v = (y) => Math.min(maxSpeed, Math.max(1, Math.round((w.kmh ? y : vma * y / 100) * 10) / 10)), s = { start: t, dur, speed: v(x), incline, label, speed2: v(x2), incline2 }; s.ramp = s.speed !== s.speed2 || incline !== incline2; t += dur; return s; });
   return { id: w.id, name: w.name, steps, total: t };
 }
-export const stepAt = (plan, t) => { const i = plan.steps.findIndex((s) => t < s.start + s.dur); return i < 0 ? null : { i, step: plan.steps[i], left: plan.steps[i].start + plan.steps[i].dur - t }; };
+/** Le bloc en cours, avec la vitesse et la pente à tenir à cet instant : elles glissent du début à la fin d'un bloc progressif. */
+export const stepAt = (plan, t) => {
+  const i = plan.steps.findIndex((s) => t < s.start + s.dur); if (i < 0) return null;
+  const s = plan.steps[i], k = Math.max(0, (t - s.start) / s.dur);
+  return { i, step: s, left: s.start + s.dur - t, speed: s.ramp ? Math.round((s.speed + (s.speed2 - s.speed) * k) * 10) / 10 : s.speed, incline: s.ramp ? Math.round(s.incline + (s.incline2 - s.incline) * k) : s.incline };
+};
+/** « 8,0 » ou « 8,0 → 12,0 ». */
+export const span = (a, b, d = 1) => a === b ? fmtNum(a, d) : `${fmtNum(a, d)} → ${fmtNum(b, d)}`;

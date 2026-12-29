@@ -37,7 +37,7 @@ test('annuler le choix ne montre pas d’erreur', async () => {
 });
 test('bandeaux : textes, ouverture, tapis perdu', async () => {
   const plan = build(WORKOUTS.find((w) => w.id === 'cotes'), { vma: 12, maxSpeed: 14 }), etat = (time, o = {}) => bubbleState({ plan, at: stepAt(plan, time), time, dist: 1520, speed: 8.2, hr: 0, moved: true, ...o });
-  assert.deepEqual(bandeau(etat(620)), { titre: 'Montée', reste: '0:40', but: '8,2 km/h  ·  pente 7', petit: 'Ensuite', suite: 'Récup, 5,8 km/h', ton: '#9a6be0', cache: false, fait: .333, vitesse: '8,2', ecart: 0, km: '1,52', duree: '10:20', bpm: '' });
+  assert.deepEqual(bandeau(etat(620)), { titre: 'Montée', reste: '0:40', but: '8,2 km/h  ·  pente 7', petit: 'Ensuite', suite: 'Récup, 5,8 km/h  ·  1:30', ton: '#9a6be0', cache: false, fait: .667, vitesse: '8,2', ecart: 0, km: '1,52', duree: '10:20', bpm: '' });
   assert.equal(bandeau(etat(620, { speed: 0, lost: true })).titre, 'Tapis déconnecté'); assert.equal(bandeau(etat(plan.total)).but, ''); assert.equal(bandeau(etat(657)).petit, 'Dans 3 s'); assert.equal(bandeau(etat(620, { hide: true })).cache, true); assert.equal(bandeau(etat(657, { paused: true })).petit, 'Ensuite');
   assert.equal(etat(620, { speed: 6 }).trend, 1); assert.equal(etat(620, { speed: 6, auto: true }).trend, 0, 'rien à demander quand le tapis change seul');
   const cmds = [], monde = {}, n = relier({ appel: (id, cmd) => { cmds.push(cmd); if (id) queueMicrotask(() => monde.__natif({ id, ok: true, v: true })); } }, monde), b = new Bandeaux(n);

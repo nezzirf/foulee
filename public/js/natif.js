@@ -1,6 +1,7 @@
 // Lien avec l'appli Android (dossier android/appli) : bandeaux par-dessus une vidéo, Bluetooth, fichiers.
 // Dans un navigateur ordinaire, `natif` vaut null et rien ne change.
 import { fmtNum, fmtTime } from './session.js';
+import { span } from './workouts.js';
 
 export function relier(pont, monde = globalThis) {
   const attente = new Map(), bus = new EventTarget(); let n = Math.floor(Math.random() * 1e8) + 1; // une page rechargée ne lit pas les réponses de l'ancienne
@@ -68,7 +69,8 @@ export function bluetooth(n, choisir) {
 }
 
 /** Textes des bandeaux, à partir du même état que la petite fenêtre du navigateur. */
-export const bandeau = (s) => ({ titre: s.title, reste: s.big, but: s.target == null ? '' : `${fmtNum(s.target)} km/h${s.incline ? `  ·  pente ${s.incline}` : ''}`, petit: s.soon ? `Dans ${s.soon} s` : s.next.startsWith('Ensuite : ') ? 'Ensuite' : '', suite: s.next.replace(/^Ensuite : /, ''), ton: s.tone, cache: s.time === null, fait: Math.round(s.done * 1000) / 1000,
+export const bandeau = (s) => ({ titre: s.title, reste: s.big, but: s.target == null ? '' : `${span(s.target, s.target2)} km/h${s.incline || s.incline2 ? `  ·  pente ${span(s.incline, s.incline2, 0)}` : ''}`, petit: s.soon ? `Dans ${s.soon} s` : s.next.startsWith('Ensuite : ') ? 'Ensuite' : '', suite: s.next.replace(/^Ensuite : /, ''), ton: s.tone, cache: s.time === null, fait: Math.round(s.rest * 1000) / 1000, // « fait » : longueur du trait, nom gardé pour l’appli déjà installée
+ 
   vitesse: fmtNum(s.speed), ecart: s.trend, km: fmtNum(s.dist / 1000, 2), duree: s.time == null ? '' : fmtTime(s.time), bpm: s.hr ? String(s.hr) : '' });
 
 /** Remplace la petite fenêtre du navigateur (voir Bubble dans stream.js). */
