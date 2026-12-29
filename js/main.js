@@ -6,7 +6,7 @@ import { loadDecor } from './nature.js';
 import { DEFAULT_LOOK, loadRunner } from './runner.js';
 import * as Profiles from './profiles.js';
 import * as Import from './import.js';
-import { WORKOUTS, build, stepAt } from './workouts.js';
+import { WORKOUTS, build, span, stepAt } from './workouts.js';
 import { every } from './clock.js';
 import { APPS, appLink, Bubble, bubbleState, timeHidden } from './stream.js';
 import { natif, bluetooth, Bandeaux, VERSION, DERNIERE } from './natif.js';
@@ -246,13 +246,13 @@ function freeRun() {
 }
 
 /* ---------- Entraînement ---------- */
-const graph = (p, cls, cur = -1) => { const mx = Math.max(...p.steps.map((s) => s.speed), 1); return `<svg class="${cls}" viewBox="0 0 ${p.total} 100" preserveAspectRatio="none" aria-hidden="true">${p.steps.map((s, i) => `<rect x="${s.start}" y="${100 - s.speed / mx * 100}" width="${Math.max(1, s.dur - p.total * .002)}" height="100" fill="${s.incline >= 4 ? '#7a4bc2' : s.speed / mx > .8 ? '#e54a1e' : s.speed / mx > .6 ? '#e5a21e' : '#0f9a76'}" opacity="${cur >= 0 && i < cur ? .4 : 1}"/>`).join('')}</svg>`; };
+const graph = (p, cls, cur = -1) => { const mx = Math.max(...p.steps.flatMap((s) => [s.speed, s.speed2]), 1), y = (v) => (100 - v / mx * 100).toFixed(1); return `<svg class="${cls}" viewBox="0 0 ${p.total} 100" preserveAspectRatio="none" aria-hidden="true">${p.steps.map((s, i) => { const v = (s.speed + s.speed2) / 2 / mx, x = s.start + Math.max(1, s.dur - p.total * .002); return `<path d="M${s.start} 100V${y(s.speed)}L${x} ${y(s.speed2)}V100Z" fill="${Math.max(s.incline, s.incline2) >= 4 ? '#7a4bc2' : v > .8 ? '#e54a1e' : v > .6 ? '#e5a21e' : '#0f9a76'}" opacity="${cur >= 0 && i < cur ? .4 : 1}"/>`; }).join('')}</svg>`; };
 let picked = WORKOUTS[0].id;
 const allWk = () => [...db.custom, ...WORKOUTS];
 function training() {
   const w = allWk().find((x) => x.id === picked) ?? WORKOUTS[0], p = build(w, S), mine = db.custom.includes(w), y = $('.wklist')?.scrollTop;
   screen('page-train', `<div class="page">${header('Entraînement', '<div class="acts" style="margin-left:auto"><button class="btn alt" id="imp">Importer</button><button class="btn alt" id="new">Créer une séance</button></div>')}<div class="wks"><div class="wklist">${allWk().map((x) => `<button class="wk" data-w="${esc(x.id)}" aria-pressed="${x === w}"><div><b>${esc(x.name)}</b><span>${esc(x.text)}</span></div><em>${Math.round(x.steps.reduce((a, s) => a + s[0], 0) / 60)} min</em></button>`).join('')}</div>
-   <section class="detail"><h2>${esc(w.name)}</h2><p>${w.kmh ? 'Vitesses fixes' : `Vitesses calculées pour une VMA de ${fmtNum(S.vma)} km/h`}</p>${graph(p, 'graph')}<div class="steps">${p.steps.map((s) => `<div><span>${esc(s.label)}</span><span>${fmtTime(s.dur)}</span><span>${fmtNum(s.speed)} km/h</span><span>pente ${s.incline}</span></div>`).join('')}</div><div class="acts"><button class="btn" id="go">Démarrer</button><button class="btn dark" id="tv">Avec une vidéo</button>${mine ? '<button class="btn alt" id="edit">Modifier</button><button class="btn alt" id="exp">Exporter</button><button class="btn alt" id="del">Supprimer</button>' : ''}</div></section></div></div>`);
+   <section class="detail"><h2>${esc(w.name)}</h2><p>${w.kmh ? 'Vitesses fixes' : `Vitesses calculées pour une VMA de ${fmtNum(S.vma)} km/h`}</p>${graph(p, 'graph')}<div class="steps">${p.steps.map((s) => `<div><span>${esc(s.label)}</span><span>${fmtTime(s.dur)}</span><span>${span(s.speed, s.speed2)} km/h</span><span>pente ${span(s.incline, s.incline2, 0)}</span></div>`).join('')}</div><div class="acts"><button class="btn" id="go">Démarrer</button><button class="btn dark" id="tv">Avec une vidéo</button>${mine ? '<button class="btn alt" id="edit">Modifier</button><button class="btn alt" id="exp">Exporter</button><button class="btn alt" id="del">Supprimer</button>' : ''}</div></section></div></div>`);
   $$('.wk').forEach((b) => b.onclick = () => { picked = b.dataset.w; training(); $(`.wk[aria-pressed=true]`)?.focus(); });
   $('#new').onclick = () => editor(); $('#imp').onclick = () => importer(); $('#go').onclick = () => startRun({ route: 'lac', plan: p }); $('#tv').onclick = () => pickApp(p);
   if (mine) { $('#exp').onclick = () => download(`${w.name.replace(/[^\p{L}\d]+/gu, '-').toLowerCase() || 'seance'}.json`, Import.exportJson(w), 'application/json'); $('#edit').onclick = () => editor(w); $('#del').onclick = () => { if (confirm(`Supprimer « ${w.name} » ?`)) { db.custom = db.custom.filter((x) => x !== w); save(); training(); } }; }
@@ -264,12 +264,12 @@ function importer() {
   let got = null;
   openLayer(`<div class="top"><h2>Importer une séance</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div>
    <div class="dev"><b>Depuis un fichier</b><p class="note">Séance Garmin (.fit), Zwift (.zwo), Foulée (.json) ou texte (.txt).</p><input type="file" id="file" hidden><button class="btn small" id="pick">Choisir un fichier</button></div>
-   <div class="dev"><label for="txt"><b>Ou écris-la, une étape par ligne</b></label><textarea id="txt" rows="6" spellcheck="false" placeholder="10 min échauffement 8 km/h&#10;5 x 3 min 12 km/h + 1 min 6 km/h&#10;4 min 6 km/h pente 5&#10;5 min retour au calme 6 km/h"></textarea><button class="btn small alt" id="read" style="background:var(--bg)">Lire le texte</button></div><div id="prev" aria-live="polite"></div>`, { soft: false });
+   <div class="dev"><label for="txt"><b>Ou écris-la, une étape par ligne</b></label><textarea id="txt" rows="6" spellcheck="false" placeholder="10 min échauffement 8 km/h&#10;5 x 3 min 12 km/h + 1 min 6 km/h&#10;4 min 6 à 9 km/h pente 0 à 5&#10;5 min retour au calme 6 km/h"></textarea><button class="btn small alt" id="read" style="background:var(--bg)">Lire le texte</button></div><div id="prev" aria-live="polite"></div>`, { soft: false });
   const show = (fn) => {
     const box = $('#prev');
     try {
-      got = fn(); const p = build({ ...got, id: 'x', kmh: true }, S), cut = got.steps.some((s) => s[1] > S.maxSpeed);
-      box.innerHTML = `<div class="dev"><label class="edit">Nom<input type="text" id="inm" maxlength="40" value="${esc(got.name)}" style="width:100%"></label>${graph(p, 'graph')}<p class="note">${p.steps.length} étape${p.steps.length > 1 ? 's' : ''}, ${fmtTime(p.total)}, jusqu’à ${fmtNum(Math.max(...p.steps.map((s) => s.speed)))} km/h</p>${[...got.notes, ...(cut ? [`Certaines vitesses sont ramenées à ta vitesse maximale (${fmtNum(S.maxSpeed)} km/h).`] : [])].map((n) => `<p class="note warn">${esc(n)}</p>`).join('')}<button class="btn" id="keep">Ajouter à mes séances</button></div>`;
+      got = fn(); const p = build({ ...got, id: 'x', kmh: true }, S), cut = got.steps.some((s) => Math.max(s[1], s[4] ?? 0) > S.maxSpeed);
+      box.innerHTML = `<div class="dev"><label class="edit">Nom<input type="text" id="inm" maxlength="40" value="${esc(got.name)}" style="width:100%"></label>${graph(p, 'graph')}<p class="note">${p.steps.length} étape${p.steps.length > 1 ? 's' : ''}, ${fmtTime(p.total)}, jusqu’à ${fmtNum(Math.max(...p.steps.flatMap((s) => [s.speed, s.speed2])))} km/h</p>${[...got.notes, ...(cut ? [`Certaines vitesses sont ramenées à ta vitesse maximale (${fmtNum(S.maxSpeed)} km/h).`] : [])].map((n) => `<p class="note warn">${esc(n)}</p>`).join('')}<button class="btn" id="keep">Ajouter à mes séances</button></div>`;
       $('#keep').onclick = () => { const o = { id: 'perso-' + Date.now(), name: $('#inm').value.trim() || got.name, text: 'Séance importée', kmh: true, steps: got.steps, blocks: got.blocks }; db.custom.unshift(o); picked = o.id; save(); training(); toast('Séance ajoutée.'); };
     } catch (e) { box.innerHTML = `<p class="note warn">Import impossible : ${esc(e.message)}</p>`; }
     box.scrollIntoView({ block: 'nearest' });
@@ -282,15 +282,17 @@ function editor(w) {
   let name = w?.name ?? 'Ma séance', blocks = structuredClone(w?.blocks ?? [{ n: 1, a: [5, 6, 0], b: null }, { n: 5, a: [2, 10, 0], b: [1, 6, 0] }, { n: 1, a: [5, 5, 0], b: null }]);
   const draw = () => {
     const f = (i, k, j, t, max, step, min = 0) => `<label>${t}<input type="number" data-i="${i}" data-p="${k}" data-j="${j}" min="${min}" max="${max}" step="${step}" value="${Math.round(blocks[i][k][j] * 100) / 100}"></label>`;
-    openLayer(`<div class="top"><h2>${w ? 'Modifier la séance' : 'Créer une séance'}</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><label class="edit">Nom<input type="text" id="nm" maxlength="40" value="${esc(name)}"></label>
-     ${blocks.map((b, i) => `<div class="dev edit"><div><label>Répétitions<input type="number" data-i="${i}" data-n min="1" max="30" value="${b.n}"></label>${f(i, 'a', 0, 'Minutes', 120, 'any', .05)}${f(i, 'a', 1, 'km/h', 16, .1, 1)}${f(i, 'a', 2, 'Pente', 15, 1)}</div>${b.b ? `<div>${f(i, 'b', 0, 'Récup (min)', 120, 'any', .05)}${f(i, 'b', 1, 'km/h', 16, .1, 1)}${f(i, 'b', 2, 'Pente', 15, 1)}</div>` : ''}<div><button class="opt" data-rec="${i}">${b.b ? 'Retirer la récup' : 'Ajouter une récup'}</button>${blocks.length > 1 ? `<button class="opt" data-rm="${i}">Supprimer le bloc</button>` : ''}</div></div>`).join('')}
+    const line = (i, k) => { const p = blocks[i][k].length > 3; return `<div>${k === 'a' ? `<label>Répétitions<input type="number" data-i="${i}" data-n min="1" max="30" value="${blocks[i].n}"></label>` : ''}${f(i, k, 0, k === 'a' ? 'Minutes' : 'Récup (min)', 120, 'any', .05)}${f(i, k, 1, p ? 'km/h au début' : 'km/h', 16, .1, 1)}${p ? f(i, k, 3, 'km/h à la fin', 16, .1, 1) : ''}${f(i, k, 2, p ? 'Palier au début' : 'Palier de pente', 15, 1)}${p ? f(i, k, 4, 'Palier à la fin', 15, 1) : ''}<button class="opt" data-prog="${i}" data-p2="${k}" aria-pressed="${p}">Progressif</button></div>${p ? '<p class="note">La vitesse et le palier de pente passent petit à petit du début à la fin. Mets deux fois la même valeur pour celle qui ne doit pas bouger.</p>' : ''}`; };
+    openLayer(`<div class="top"><h2>${w ? 'Modifier la séance' : 'Créer une séance'}</h2><button class="pill sq" data-close aria-label="Fermer">${I.close}</button></div><p class="note">Le palier de pente est le chiffre affiché sur la console du tapis, de 0 à 15.</p><label class="edit">Nom<input type="text" id="nm" maxlength="40" value="${esc(name)}"></label>
+     ${blocks.map((b, i) => `<div class="dev edit">${line(i, 'a')}${b.b ? line(i, 'b') : ''}<div><button class="opt" data-rec="${i}">${b.b ? 'Retirer la récup' : 'Ajouter une récup'}</button>${blocks.length > 1 ? `<button class="opt" data-rm="${i}">Supprimer le bloc</button>` : ''}</div></div>`).join('')}
      <div class="acts" style="margin-top:18px"><button class="btn alt" id="add">Ajouter un bloc</button><button class="btn" id="ok">Enregistrer</button></div>`, { soft: false });
     const keep = () => { name = $('#nm').value.trim() || 'Ma séance'; $$('[data-i]', layer).forEach((el) => { const v = Math.min(+el.max, Math.max(+el.min, parseFloat(el.value) || +el.min)); const b = blocks[+el.dataset.i]; if ('n' in el.dataset) b.n = Math.round(v); else b[el.dataset.p][+el.dataset.j] = v; }); };
+    $$('[data-prog]', layer).forEach((e) => e.onclick = () => { keep(); const q = `[data-prog="${e.dataset.prog}"][data-p2=${e.dataset.p2}]`, c = blocks[+e.dataset.prog][e.dataset.p2]; if (c.length > 3) c.length = 3; else c.push(c[1], c[2]); draw(); $(q).focus(); });
     $$('[data-rec]', layer).forEach((e) => e.onclick = () => { keep(); const b = blocks[+e.dataset.rec]; b.b = b.b ? null : [1, 5, 0]; draw(); });
     $$('[data-rm]', layer).forEach((e) => e.onclick = () => { keep(); blocks.splice(+e.dataset.rm, 1); draw(); });
     $('#add').onclick = () => { keep(); blocks.push({ n: 1, a: [5, 8, 0], b: null }); draw(); };
     $('#ok').onclick = () => {
-      keep(); const steps = blocks.flatMap((b, i) => Array.from({ length: b.n }, (_, k) => { const t = b.n > 1 ? `Effort ${k + 1}/${b.n}` : i === 0 ? 'Échauffement' : i === blocks.length - 1 ? 'Retour au calme' : 'Effort'; return [[Math.round(b.a[0] * 60), b.a[1], b.a[2], t], ...(b.b ? [[Math.round(b.b[0] * 60), b.b[1], b.b[2], 'Récup']] : [])]; }).flat());
+      keep(); const etape = (c, t) => [Math.round(c[0] * 60), c[1], c[2], t, ...(c.length > 3 && (c[3] !== c[1] || c[4] !== c[2]) ? [c[3], c[4]] : [])], steps = blocks.flatMap((b, i) => Array.from({ length: b.n }, (_, k) => { const t = b.n > 1 ? `Effort ${k + 1}/${b.n}` : i === 0 ? 'Échauffement' : i === blocks.length - 1 ? 'Retour au calme' : 'Effort'; return [etape(b.a, t), ...(b.b ? [etape(b.b, 'Récup')] : [])]; }).flat());
       const o = { id: w?.id ?? 'perso-' + Date.now(), name, text: 'Séance personnelle', kmh: true, steps, blocks };
       if (w) db.custom[db.custom.indexOf(w)] = o; else db.custom.unshift(o); picked = o.id; save(); training();
     };
@@ -397,15 +399,15 @@ function tick() {
   if (!run) return; const now = performance.now(), hidden = () => timeHidden({ on: S.hideTime && r.plan, left: st?.left ?? 0, speed: r.speed, paused: r.paused, now, peek: r.peek }), gap = (now - run.lastT) / 1000, dt = Math.min(5, gap); run.lastT = now;
   if (gap > dt && run.speed > .4 && !run.paused) run.lost += gap - dt;
   const r = run, s = r.s; let st = r.plan ? stepAt(r.plan, s.time) : null;
-  if (r.demo) { if (st && S.autoSpeed && (!r.stream || natif) && r.moved && sim.wanted > 0 && r.stepI !== st.i) sim.wanted = st.step.speed; sim.tick(r.paused ? 0 : dt); r.speed = sim.speed; } else r.speed = treadmill.liveSpeed;
+  if (r.demo) { if (st && S.autoSpeed && (!r.stream || natif) && r.moved && sim.wanted > 0 && (r.stepI !== st.i || st.step.ramp && sim.wanted === r.auto)) sim.wanted = r.auto = st.speed; sim.tick(r.paused ? 0 : dt); r.speed = sim.speed; } else r.speed = treadmill.liveSpeed;
   const road = r.route.at(r.from.at + s.dist).grade, bump = road * S.difficulty / 100;
-  const wanted = r.plan ? st?.step.incline ?? 0 : bump, grade = r.demo ? (r.plan ? wanted : road) : treadmill.incline;
+  const wanted = r.plan ? st?.incline ?? 0 : bump, grade = r.demo ? (r.plan ? wanted : road) : treadmill.incline;
   if (!r.paused) {
     const moving = s.tick(dt, { speed: r.speed, grade, hr: belt.live });
     if (moving && !r.moved) r.moved = true; if (r.pacer) { r.pacer.hold = !moving; r.pacer.s += (r.from.at + 6 + r.pacer.speed / 3.6 * s.time - r.pacer.s) * .3; } // calé sur le chrono, pas sur l'affichage
     $('#wait')?.toggleAttribute('hidden', moving || r.moved && r.demo && r.speed > 0);
     if (r.moved && !moving) { const w = $('#wait'); w.hidden = false; $('h2', w).textContent = 'Pause automatique'; $('p', w).textContent = !r.demo && !treadmill.connected ? 'Le tapis est déconnecté, reconnexion en cours…' : 'Le chrono reprend dès que tu cours.'; }
-    if (!r.demo && (!r.stream || natif) && !(r.plan && !st)) r.pilot.tick(now, treadmill, { speed: r.plan && S.autoSpeed ? st?.step.speed : null, incline: S.autoIncline ? wanted : null, block: st?.i ?? null, cap: S.maxSpeed });
+    if (!r.demo && (!r.stream || natif) && !(r.plan && !st)) r.pilot.tick(now, treadmill, { speed: r.plan && S.autoSpeed ? st?.speed : null, incline: S.autoIncline ? wanted : null, block: st?.i ?? null, cap: S.maxSpeed, ramp: st ? Math.sign(st.step.speed2 - st.step.speed) : 0 });
   } else if (r.pacer) r.pacer.hold = true;
   set('tm', fmtTime(s.time)); set('sp', fmtNum(r.speed)); set('pc', fmtPace(r.speed)); set('ds', fmtNum(s.dist / 1000, 2)); set('hr', belt.live ? String(belt.live) : '–'); set('kc', String(Math.round(s.kcal)));
   set('gr', r.demo || r.plan ? fmtNum(grade, r.plan ? 0 : 1) : fmtNum(road)); set('grl', r.demo || r.plan ? 'pente' : `pente · tapis ${fmtNum(treadmill.incline, 0)}`); set('sv', fmtNum(sim.wanted) + ' km/h');
@@ -421,9 +423,9 @@ function tick() {
     st = stepAt(r.plan, s.time);
     if (st) {
       const { step, i, left } = st, next = r.plan.steps[i + 1], sec = Math.ceil(left);
-      if (i !== r.stepI) { if (r.stepI >= 0) beep(1100, .5); r.stepI = i; r.beepAt = 99; $('#wo').innerHTML = `<span class="lf" id="lf"></span><h3>${esc(step.label)}</h3><div class="tg">${fmtNum(step.speed)}<small> km/h</small></div><p>pente ${step.incline}</p>${graph(r.plan, 'bars', i)}<p style="margin-top:9px">${next ? `Ensuite : ${esc(next.label)}, ${fmtNum(next.speed)} km/h` : 'Dernier bloc'}</p><p class="hint" id="ht"></p>`; }
+      if (i !== r.stepI) { if (r.stepI >= 0) beep(1100, .5); r.stepI = i; r.beepAt = 99; $('#wo').innerHTML = `<span class="lf" id="lf"></span><h3>${esc(step.label)}</h3><div class="tg"><span id="tg"></span><small> km/h</small></div><p>pente <span id="tp"></span>${step.ramp ? ` · progressif, ${span(step.speed, step.speed2)} km/h${step.incline === step.incline2 ? '' : `, pente ${span(step.incline, step.incline2, 0)}`}` : ''}</p>${graph(r.plan, 'bars', i)}<p style="margin-top:9px">${next ? `Ensuite : ${esc(next.label)}, ${span(next.speed, next.speed2)} km/h` : 'Dernier bloc'}</p><p class="hint" id="ht"></p>`; }
       if (sec <= (S.hideTime ? 5 : 3) && sec < r.beepAt && r.speed > 0.4) { r.beepAt = sec; beep(700); }
-      const off = r.speed - step.speed; set('lf', fmtTime(sec)); set('ht', r.speed < .4 || s.time - step.start < 8 ? '' : r.pilot.override ? 'Tu as la main jusqu’au prochain bloc' : off < -.6 ? 'Accélère un peu' : off > .6 ? 'Ralentis un peu' : '');
+      const off = r.speed - st.speed; set('tg', fmtNum(st.speed)); set('tp', String(st.incline)); set('lf', fmtTime(sec)); set('ht', r.speed < .4 || s.time - step.start < 8 ? '' : r.pilot.override ? 'Tu as la main jusqu’au prochain bloc' : off < -.6 ? 'Accélère un peu' : off > .6 ? 'Ralentis un peu' : '');
     } else if (!r.done) { r.done = true; beep(900, .6); $('#wo').innerHTML = '<h3>Séance terminée</h3><p>Ralentis tranquillement, puis arrête le tapis.</p>'; }
   }
   document.body.classList.toggle('notime', hidden());

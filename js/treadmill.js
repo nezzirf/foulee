@@ -229,17 +229,27 @@ export class SimTreadmill {
  * Pilote automatique du tapis. Règles de sécurité :
  *  - jamais de commande si le tapis est à l'arrêt, muet, ou si la course est en pause ;
  *  - accélération limitée à 0,5 km/h par seconde ;
+ *  - bloc progressif (ramp : +1 monte, -1 descend) : petites consignes espacées d'au moins 3 s ;
  *  - si tu changes la vitesse sur la console, l'app te laisse la main jusqu'au bloc suivant.
  */
 export class Pilot {
-  lastSpeed = null; sentAt = -1e9; inclineAt = -1e9; lastIncline = null; override = false; block = null;
-  tick(now, tm, { speed = null, incline = null, block = null, cap = 16 }) {
-    if (block !== this.block) { this.block = block; this.override = false; this.lastSpeed = null; }
-    if (!tm.connected || !tm.canControl || !tm.fresh || !tm.running) { this.lastSpeed = null; this.lastIncline = null; return; }
+  lastSpeed = null; sentAt = -1e9; inclineAt = -1e9; lastIncline = null; override = false; block = null; #ext = null;
+  tick(now, tm, { speed = null, incline = null, block = null, cap = 16, ramp = 0 }) {
+    if (block !== this.block) { this.block = block; this.override = false; this.lastSpeed = null; this.#ext = null; }
+    if (!tm.connected || !tm.canControl || !tm.fresh || !tm.running) { this.lastSpeed = null; this.lastIncline = null; this.#ext = null; return; }
     if (this.lastSpeed != null && now - this.sentAt > 6000 && Math.abs(tm.speed - this.lastSpeed) > 0.35) this.override = true;
+    // En progressif, les consignes se suivent de trop près pour la règle ci-dessus. Une fois le tapis calé sur la consigne,
+    // une vitesse qui repart à contresens ou qui la dépasse ne peut venir que de la console.
+    if (ramp && speed != null && this.lastSpeed != null && !this.override) {
+      if (this.#ext == null) { if (Math.abs(this.lastSpeed - Math.min(speed, cap)) <= 0.35 && Math.abs(tm.speed - this.lastSpeed) <= 0.35) this.#ext = tm.speed; }
+      else {
+        this.#ext = ramp > 0 ? Math.max(this.#ext, tm.speed) : Math.min(this.#ext, tm.speed);
+        if ((this.#ext - tm.speed) * ramp > 0.45 || (tm.speed - this.lastSpeed) * ramp > 0.45) this.override = true;
+      }
+    }
     const cmd = {};
-    if (speed != null && !this.override && now - this.sentAt >= 1000) {
-      const goal = Math.min(speed, cap), from = this.lastSpeed ?? tm.speed;
+    const goal = Math.min(speed ?? 0, cap), from = this.lastSpeed ?? tm.speed;
+    if (speed != null && !this.override && now - this.sentAt >= (ramp && Math.abs(goal - from) < 0.4 ? 3000 : 1000)) {
       const next = Math.round((from + Math.max(-1, Math.min(0.5, goal - from))) * 10) / 10;
       if (Math.abs(next - from) > 0.04) { cmd.speed = next; this.lastSpeed = next; this.sentAt = now; }
       else this.lastSpeed ??= from;
