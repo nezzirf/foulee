@@ -124,7 +124,7 @@ function askBody(p) {
   openLayer(`<div class="top"><h2>Choisis ta silhouette</h2></div><p class="note">Tu pourras la changer dans le vestiaire, avec le reste de ta tenue.</p><div class="people pair">${Object.entries(BODY).map(([b, n]) => `<button class="person" data-b="${b}">${pic({ ...p.look, body: b }, `style="background:${p.color}"`)}<b>${n}</b></button>`).join('')}</div>`, { soft: false });
   $$('[data-b]').forEach((b) => b.onclick = () => { p.look.body = b.dataset.b; layer.innerHTML = ''; choose(p); });
 }
-function choose(p) { if (!p.look.body) return askBody(p); db = p; S = p.settings; store.last = p.id; picked = WORKOUTS[0].id; pacer = 0; save(); studio.runner.setLook(db.look); size(); home(); }
+function choose(p) { if (!p.look.body) return askBody(p); db = p; S = p.settings; store.last = p.id; picked = null; pacer = 0; save(); studio.runner.setLook(db.look); size(); home(); }
 function who() {
   screen('choose', `<div class="whoami"><h1>${store.profiles.length ? 'Qui court ?' : 'Bienvenue dans Foulée'}</h1><div class="people">${store.profiles.map((p) => `<button class="person" data-p="${esc(p.id)}">${avatar(p)}<b>${esc(p.settings.name)}</b><span>${total(p)} km</span></button>`).join('')}<button class="person new" id="newp"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></i><b>${store.profiles.length ? 'Ajouter' : 'Créer mon profil'}</b><span>&nbsp;</span></button></div></div>`);
   $$('[data-p]').forEach((b) => b.onclick = () => choose(store.profiles.find((p) => p.id === b.dataset.p)));
@@ -150,7 +150,7 @@ function home() {
    <nav class="tiles"><button class="tile free" id="free"><h2>Free run</h2><p>Cours à ton rythme</p></button>
    <button class="tile train" id="train"><svg viewBox="0 0 110 100" preserveAspectRatio="none" aria-hidden="true">${bars.map((h, i) => { const x = i * 10 + .8, y = 100 - h * .82; return `<path d="M${x} ${y}l1.7 -3h7.4l-1.7 3z" fill="#fff" opacity=".34"/><path d="M${x + 7.4} ${y}l1.7 -3V100h-1.7z" fill="#5c1600" opacity=".34"/><rect x="${x}" y="${y}" width="7.4" height="100" fill="#fff" opacity=".17"/>`; }).join('')}</svg><h2>Entraînement</h2><p>Séances guidées</p></button>
    <button class="tile room" id="room"><h2>Vestiaire</h2><p>Ta tenue de course</p></button></nav>`, true);
-  $$('.tile').forEach(tilt); $('#free').onclick = freeRun; $('#train').onclick = () => training(); $('#room').onclick = room; $('#set').onclick = settings; $('#devpill').onclick = devices; $('#hist').onclick = history;
+  $$('.tile').forEach(tilt); $('#free').onclick = freeRun; $('#train').onclick = () => training('perso'); $('#room').onclick = room; $('#set').onclick = settings; $('#devpill').onclick = devices; $('#hist').onclick = history;
 }
 /** Les tuiles s'inclinent légèrement sous la souris et leur image glisse en profondeur. */
 function tilt(el) {
@@ -247,14 +247,15 @@ function freeRun() {
 
 /* ---------- Entraînement ---------- */
 const graph = (p, cls, cur = -1) => { const mx = Math.max(...p.steps.flatMap((s) => [s.speed, s.speed2]), 1), y = (v) => (100 - v / mx * 100).toFixed(1); return `<svg class="${cls}" viewBox="0 0 ${p.total} 100" preserveAspectRatio="none" aria-hidden="true">${p.steps.map((s, i) => { const v = (s.speed + s.speed2) / 2 / mx, x = s.start + Math.max(1, s.dur - p.total * .002); return `<path d="M${s.start} 100V${y(s.speed)}L${x} ${y(s.speed2)}V100Z" fill="${Math.max(s.incline, s.incline2) >= 4 ? '#7a4bc2' : v > .8 ? '#e54a1e' : v > .6 ? '#e5a21e' : '#0f9a76'}" opacity="${cur >= 0 && i < cur ? .4 : 1}"/>`; }).join('')}</svg>`; };
-let picked = WORKOUTS[0].id;
-const allWk = () => [...db.custom, ...WORKOUTS];
-function training() {
-  const w = allWk().find((x) => x.id === picked) ?? WORKOUTS[0], p = build(w, S), mine = db.custom.includes(w), y = $('.wklist')?.scrollTop;
-  screen('page-train', `<div class="page">${header('Entraînement', '<div class="acts" style="margin-left:auto"><button class="btn alt" id="imp">Importer</button><button class="btn alt" id="new">Créer une séance</button></div>')}<div class="wks"><div class="wklist">${allWk().map((x) => `<button class="wk" data-w="${esc(x.id)}" aria-pressed="${x === w}"><div><b>${esc(x.name)}</b><span>${esc(x.text)}</span></div><em>${Math.round(x.steps.reduce((a, s) => a + s[0], 0) / 60)} min</em></button>`).join('')}</div>
-   <section class="detail"><h2>${esc(w.name)}</h2><p>${w.kmh ? 'Vitesses fixes' : `Vitesses calculées pour une VMA de ${fmtNum(S.vma)} km/h`}</p>${graph(p, 'graph')}<div class="steps">${p.steps.map((s) => `<div><span>${esc(s.label)}</span><span>${fmtTime(s.dur)}</span><span>${span(s.speed, s.speed2)} km/h</span><span>pente ${span(s.incline, s.incline2, 0)}</span></div>`).join('')}</div><div class="acts"><button class="btn" id="go">Démarrer</button><button class="btn dark" id="tv">Avec une vidéo</button>${mine ? '<button class="btn alt" id="edit">Modifier</button><button class="btn alt" id="exp">Exporter</button><button class="btn alt" id="del">Supprimer</button>' : ''}</div></section></div></div>`);
+let picked = null, onglet = 'perso'; // perso : les séances du profil, foulee : celles de l'appli
+function training(o = onglet) {
+  const y = o === onglet ? $('.wklist')?.scrollTop : 0; onglet = o;
+  const mine = o === 'perso', list = mine ? db.custom : WORKOUTS, w = list.find((x) => x.id === picked) ?? list[0], p = w && build(w, S);
+  screen('page-train', `<div class="page">${header('Entraînement', '<div class="acts" style="margin-left:auto"><button class="btn alt" id="imp">Importer</button><button class="btn alt" id="new">Créer une séance</button></div>')}<div class="places" role="group" aria-label="Séances affichées">${[['perso', 'Mes séances', db.custom.length], ['foulee', 'Séances Foulée', WORKOUTS.length]].map(([id, n, k]) => `<button data-tab="${id}" aria-pressed="${id === o}">${n}<small>${k}</small></button>`).join('')}</div>${w ? `<div class="wks"><div class="wklist">${list.map((x) => `<button class="wk" data-w="${esc(x.id)}" aria-pressed="${x === w}"><div><b>${esc(x.name)}</b><span>${esc(x.text)}</span></div><em>${Math.round(x.steps.reduce((a, s) => a + s[0], 0) / 60)} min</em></button>`).join('')}</div>
+   <section class="detail"><h2>${esc(w.name)}</h2><p>${w.kmh ? 'Vitesses fixes' : `Vitesses calculées pour une VMA de ${fmtNum(S.vma)} km/h`}</p>${graph(p, 'graph')}<div class="steps">${p.steps.map((s) => `<div><span>${esc(s.label)}</span><span>${fmtTime(s.dur)}</span><span>${span(s.speed, s.speed2)} km/h</span><span>pente ${span(s.incline, s.incline2, 0)}</span></div>`).join('')}</div><div class="acts"><button class="btn" id="go">Démarrer</button><button class="btn dark" id="tv">Avec une vidéo</button>${mine ? '<button class="btn alt" id="edit">Modifier</button><button class="btn alt" id="exp">Exporter</button><button class="btn alt" id="del">Supprimer</button>' : ''}</div></section></div>` : '<section class="detail"><h2>Tu n’as pas encore de séance à toi</h2><p>Appuie sur « Créer une séance » ou « Importer » : elle s’affichera ici. Tu peux aussi prendre une séance toute prête dans « Séances Foulée ».</p></section>'}</div>`);
+  $$('[data-tab]').forEach((b) => b.onclick = () => { training(b.dataset.tab); $(`[data-tab=${onglet}]`).focus(); }); $('#new').onclick = () => editor(); $('#imp').onclick = () => importer(); if (!w) return;
   $$('.wk').forEach((b) => b.onclick = () => { picked = b.dataset.w; training(); $(`.wk[aria-pressed=true]`)?.focus(); });
-  $('#new').onclick = () => editor(); $('#imp').onclick = () => importer(); $('#go').onclick = () => startRun({ route: 'lac', plan: p }); $('#tv').onclick = () => pickApp(p);
+  $('#go').onclick = () => startRun({ route: 'lac', plan: p }); $('#tv').onclick = () => pickApp(p);
   if (mine) { $('#exp').onclick = () => download(`${w.name.replace(/[^\p{L}\d]+/gu, '-').toLowerCase() || 'seance'}.json`, Import.exportJson(w), 'application/json'); $('#edit').onclick = () => editor(w); $('#del').onclick = () => { if (confirm(`Supprimer « ${w.name} » ?`)) { db.custom = db.custom.filter((x) => x !== w); save(); training(); } }; }
 }
 function download(name, text, type) {
@@ -270,7 +271,7 @@ function importer() {
     try {
       got = fn(); const p = build({ ...got, id: 'x', kmh: true }, S), cut = got.steps.some((s) => Math.max(s[1], s[4] ?? 0) > S.maxSpeed);
       box.innerHTML = `<div class="dev"><label class="edit">Nom<input type="text" id="inm" maxlength="40" value="${esc(got.name)}" style="width:100%"></label>${graph(p, 'graph')}<p class="note">${p.steps.length} étape${p.steps.length > 1 ? 's' : ''}, ${fmtTime(p.total)}, jusqu’à ${fmtNum(Math.max(...p.steps.flatMap((s) => [s.speed, s.speed2])))} km/h</p>${[...got.notes, ...(cut ? [`Certaines vitesses sont ramenées à ta vitesse maximale (${fmtNum(S.maxSpeed)} km/h).`] : [])].map((n) => `<p class="note warn">${esc(n)}</p>`).join('')}<button class="btn" id="keep">Ajouter à mes séances</button></div>`;
-      $('#keep').onclick = () => { const o = { id: 'perso-' + Date.now(), name: $('#inm').value.trim() || got.name, text: 'Séance importée', kmh: true, steps: got.steps, blocks: got.blocks }; db.custom.unshift(o); picked = o.id; save(); training(); toast('Séance ajoutée.'); };
+      $('#keep').onclick = () => { const o = { id: 'perso-' + Date.now(), name: $('#inm').value.trim() || got.name, text: 'Séance importée', kmh: true, steps: got.steps, blocks: got.blocks }; db.custom.unshift(o); picked = o.id; save(); training('perso'); toast('Séance ajoutée.'); };
     } catch (e) { box.innerHTML = `<p class="note warn">Import impossible : ${esc(e.message)}</p>`; }
     box.scrollIntoView({ block: 'nearest' });
   };
@@ -294,7 +295,7 @@ function editor(w) {
     $('#ok').onclick = () => {
       keep(); const etape = (c, t) => [Math.round(c[0] * 60), c[1], c[2], t, ...(c.length > 3 && (c[3] !== c[1] || c[4] !== c[2]) ? [c[3], c[4]] : [])], steps = blocks.flatMap((b, i) => Array.from({ length: b.n }, (_, k) => { const t = b.n > 1 ? `Effort ${k + 1}/${b.n}` : i === 0 ? 'Échauffement' : i === blocks.length - 1 ? 'Retour au calme' : 'Effort'; return [etape(b.a, t), ...(b.b ? [etape(b.b, 'Récup')] : [])]; }).flat());
       const o = { id: w?.id ?? 'perso-' + Date.now(), name, text: 'Séance personnelle', kmh: true, steps, blocks };
-      if (w) db.custom[db.custom.indexOf(w)] = o; else db.custom.unshift(o); picked = o.id; save(); training();
+      if (w) db.custom[db.custom.indexOf(w)] = o; else db.custom.unshift(o); picked = o.id; save(); training('perso');
     };
   }; draw();
 }
