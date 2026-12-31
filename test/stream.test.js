@@ -18,5 +18,5 @@ test('liens des applis', () => {
 test('temps caché : revient au toucher, à l’arrêt, en pause et à 5 s de la fin', () => {
   const h = (o) => timeHidden({ on: true, left: 20, speed: 8, paused: false, now: 9000, peek: 0, ...o });
   assert.equal(h(), true); for (const o of [{ on: false }, { left: 5 }, { speed: 0 }, { paused: true }, { peek: 9500 }]) assert.equal(h(o), false, JSON.stringify(o));
-  const s = at(610, 7.2, { hide: true }); assert.equal(s.big, ''); assert.equal(s.time, null); assert.equal(s.rest, 0); assert.equal(s.title, 'Vite'); assert.equal(s.target, 12);
+  const s = at(610, 7.2, { hide: true }); assert.equal(s.big, ''); assert.equal(s.time, null); assert.ok(Math.abs(s.rest - 2 / 3) < 1e-9, 'le trait reste visible'); assert.equal(s.title, 'Vite'); assert.equal(s.target, 12);
 });
