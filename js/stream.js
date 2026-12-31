@@ -24,7 +24,7 @@ export function bubbleState({ plan, at, time, dist, speed, hr, paused, moved, lo
   o.trend = auto || speed < .4 || time - step.start < 8 ? 0 : speed - goal < -.6 ? 1 : speed - goal > .6 ? -1 : 0;
   if (hide) o.time = null;
   return { ...o, title: paused ? 'En pause' : lost ? 'Tapis déconnecté' : speed < .4 ? (moved ? 'Pause automatique' : 'Démarre le tapis') : step.label, big: hide ? '' : fmtTime(Math.ceil(left)), target: goal, incline, target2: step.speed2, incline2: step.incline2, soon: next && !paused && speed >= .4 && left <= 5 ? Math.ceil(left) : 0,
-    next: next ? `Ensuite : ${next.label}, ${span(next.speed, next.speed2)} km/h  ·  ${fmtTime(next.dur)}` : 'Dernier bloc', rest: hide ? 0 : left / step.dur };
+    next: next ? `Ensuite : ${next.label}, ${span(next.speed, next.speed2)} km/h  ·  ${fmtTime(next.dur)}` : 'Dernier bloc', rest: left / step.dur };
 }
 
 const W = 640, H = 360;
